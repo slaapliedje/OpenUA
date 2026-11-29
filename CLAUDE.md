@@ -443,8 +443,13 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   vm_init_ecl) and LOAD_FILES in a dungeon sets 0x4bc5. Checked: DOS
   Champions loads the port's saves (the party, the outpost, a member
   removed in the hall), and DOS Death Knights the port's save of its
-  save C (the eulogy at 7,13, as the original save shows it). OPEN: Champions' outpost menu (save C) takes no
-  key or click in the port, an older bug.
+  save C (the eulogy at 7,13, as the original save shows it).
+  PROGRAM in these games: 0 is the training hall and 9 the inn's camp, as
+  in the Dark Queen (COAB CMD_Program); the hall's class mask is cell
+  0x7ea8 (`GBS1_CELL_TRAIN`), not 0x0030. Their 3 is not the Dark Queen's
+  drain (COAB: the party is killed) and is left unhandled. Without 0 and
+  9 the outpost menu's INN and HALL fell straight back to the menu, which
+  looked like a menu that took no input.
   Scripts and maps
   are numbered separately in these games — Dark Queen has 47 scripts over 20
   maps.
