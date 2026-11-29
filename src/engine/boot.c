@@ -109325,9 +109325,10 @@ static void gbs_inn(void)
 /* PROGRAM 0: the training hall. l2d32, FRUA's training event, from the point
  * where the player has said yes — the script's own menu was the question.
  * The area byte 0x30 the script sets first is which classes the hall trains
- * (255 everywhere but two halls with 127), handed to FRUA's hall as its own
- * class mask on the strength of that resemblance. 1000 a level at list price
- * is FRUA's figure.
+ * (255 everywhere but two halls with 127; in Champions and Death Knights it
+ * is cell 0x7ea8, COAB's area2 training_class_mask, always 127), handed to
+ * FRUA's hall as its own class mask on the strength of that resemblance.
+ * 1000 a level at list price is FRUA's figure.
  *
  * Returns 1 when the hall asks for the game to be reloaded, as l2d32 does. */
 static int gbs_training(ecl_vm *vm)
@@ -109339,7 +109340,8 @@ static int gbs_training(ecl_vm *vm)
 	gbs_draw(0);
 	g_gbs_pic = 0;
 	jt176();
-	rec[48] = (unsigned char)ecl_peek(vm, 0x0030);
+	rec[48] = (unsigned char)ecl_peek(vm, g_gbs_dialect == ECL_GEN2
+	                                      ? 0x0030 : GBS1_CELL_TRAIN);
 	g_a5_long(-18480) = jt932(1000, 10, 1);
 	g_a5_byte(-18486) = 1;
 	rec[49] = 0;
@@ -109734,9 +109736,24 @@ static int gbs_op(void *ctx, ecl_vm *vm, const ecl_insn *ins)
 		 * protection overlay: answered here by doing nothing, as
 		 * Greybox does), 2 unused by any script, 3 drains the selected
 		 * character one level (overlay 9, 0x4f66d: "gets drained", the
-		 * routine FRUA has as l5746), 4..8 nothing, 9 rest. */
-		if (g_gbs_dialect != ECL_GEN2 || ins->argc < 1)
+		 * routine FRUA has as l5746), 4..8 nothing, 9 rest.
+		 * Champions and Death Knights use 0 and 9 in the same sense
+		 * (COAB ovr003 CMD_Program: 0 startGameMenu, 9 TryEncamp), the
+		 * outposts' HALL and INN; their 3 is something else (COAB: the
+		 * party is killed) and stays unhandled there. */
+		if (ins->argc < 1)
 			return ECL_HOST_UNHANDLED;
+		if (g_gbs_dialect != ECL_GEN2) {
+			switch (ecl_rvalue(vm, &ins->arg[0])) {
+			case 0:
+				return gbs_training(vm) ? ECL_HOST_EXIT : ECL_HOST_OK;
+			case 9:
+				gbs_inn();
+				return ECL_HOST_OK;
+			default:
+				return ECL_HOST_UNHANDLED;
+			}
+		}
 		switch (ecl_rvalue(vm, &ins->arg[0])) {
 		case 0:
 			return gbs_training(vm) ? ECL_HOST_EXIT : ECL_HOST_OK;
