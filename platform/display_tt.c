@@ -339,6 +339,23 @@ static void tt_blit_rows(short x0, short w, short y0, short h)
 			continue;
 		}
 #endif
+#if defined(FRUA_PLANAR) && defined(FRUA_EXP_B)
+		/* EXPERIMENT (not shipped): a rect present of a row the writers
+		 * own converts INTO t_dt and keeps the ownership invariant
+		 * (idx == chunky), so the full present after it does not convert
+		 * the same row again. */
+		if (t_dt != NULL && t_dt_rowcov[y0 + y] == TT_W) {
+			short yy = (short)(y0 + y);
+			unsigned char *trow = t_dt + (long)yy * LINE_BYTES
+			    + (long)(x0 / 16) * 16;
+
+			tt_c2p_span(src, trow, w);
+			memcpy(t_dt_idx + (long)yy * TT_W + x0, src, (size_t)w);
+			memcpy(dst, trow, (size_t)((w / 16) * 16));
+			memcpy(dst + LINE_BYTES, dst, (size_t)((w / 16) * 16));
+			continue;
+		}
+#endif
 		tt_c2p_span(src, dst, w);
 		memcpy(dst + LINE_BYTES, dst, (size_t)((w / 16) * 16));
 	}
@@ -443,8 +460,32 @@ static void tt_present(void)
 #ifdef FRUA_TTPROF
 		conv = ENGINE_H;
 		s_ttp_full++;
+		if (s_ttp_presents >= 300 && s_ttp_presents < 322)
+			dbg_file_num("ttpr: FULL present #", s_ttp_presents);
 #endif
 	} else {
+#ifdef FRUA_TTPROF
+		/* presents 300..321, one by one: which rows each partial present
+		 * was announced, as runs */
+		if (s_ttp_presents >= 300 && s_ttp_presents < 322) {
+			short a = -1, b = -1, n = 0, q0 = -1;
+
+			for (y = 0; y < ENGINE_H; y++)
+				if (drows[y]) { if (a < 0) a = y; b = y; n++; }
+			dbg_file_num("ttpr: partial present #", s_ttp_presents);
+			dbg_file_num("ttpr:    first*1000+last ", (long)a * 1000 + b);
+			dbg_file_num("ttpr:    nrows ", n);
+			for (y = 0; y <= ENGINE_H; y++) {
+				int d = (y < ENGINE_H) && drows[y];
+
+				if (d && q0 < 0) q0 = y;
+				if (!d && q0 >= 0) {
+					dbg_file_num("ttpr:      run y0*1000+y1 ", (long)q0 * 1000 + y);
+					q0 = -1;
+				}
+			}
+		}
+#endif
 		/* Coalesce dirty runs: one call per contiguous band, which is the
 		 * shape the shim actually reports (a text line, a panel, the
 		 * viewport) rather than scattered singles. */
@@ -485,6 +526,26 @@ static void tt_present(void)
 			dbg_file_num("ttqdt:  5 glyph  ", g_qdt_hits[5]);
 			dbg_file_num("ttqdt:  6 SKIPPED clean present ", g_qdt_hits[6]);
 		}
+		{
+			extern long g_ta_site[32][2];
+			int i;
+
+			for (i = 0; i < 32 && g_ta_site[i][0]; i++) {
+				dbg_file_num("ttall ra   = ", g_ta_site[i][0]);
+				dbg_file_num("ttall hits = ", g_ta_site[i][1]);
+			}
+		}
+#ifdef FRUA_STPROF
+		{
+			extern long g_qdt_site[32][2];
+			int i;
+
+			for (i = 0; i < 32 && g_qdt_site[i][0]; i++) {
+				dbg_file_num("ttsite line = ", g_qdt_site[i][0]);
+				dbg_file_num("ttsite hits = ", g_qdt_site[i][1]);
+			}
+		}
+#endif
 	}
 #endif
 }

@@ -349,8 +349,25 @@ static int   g_qd_touched = 1;
  * what KNOWS the rects, the backend is what uses them, and the layer rule runs
  * compat -> platform, so the storage sits on the platform side and these are
  * thin recorders that also keep #152's boolean in step. */
+#ifdef FRUA_TTPROF
+/* WHO asks for a whole frame: qd_touch_all's callers by return address,
+ * [i][0] = address, [i][1] = hits; display_tt.c dumps them ("ttall"). Look
+ * the addresses up in frua.map. noinline, or a caller's address is lost. */
+long g_ta_site[32][2];
+__attribute__((noinline))
+#endif
 void qd_touch_all(void)
 {
+#ifdef FRUA_TTPROF
+	{
+		long ra = (long)__builtin_return_address(0);
+		int i;
+		for (i = 0; i < 32; i++) {
+			if (g_ta_site[i][0] == ra) { g_ta_site[i][1]++; break; }
+			if (g_ta_site[i][0] == 0) { g_ta_site[i][0] = ra; g_ta_site[i][1] = 1; break; }
+		}
+	}
+#endif
 	g_qd_touched = 1;
 	planar_touch_all();
 }
