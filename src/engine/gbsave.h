@@ -89,6 +89,11 @@ long gbv_write(const unsigned char *cells, unsigned char x, unsigned char y,
 #define GBS1_CELL_DUNGEON 0x4be6  /* 1 in a dungeon                        */
 #define GBS1_CELL_CLOCK   0x4bc7  /* minutes, tens of minutes, hours       */
 #define GBS1_CELL_TRAIN   0x7ea8  /* classes the training hall trains     */
+/* COMBAT with no monsters (COAB ovr003 CMD_Combat, area2 EnterShop 0x6d8,
+ * field_6DA, EnterTemple 0x5c4 in word cells) */
+#define GBS1_CELL_SHOP    0x7f6c  /* 1: the next COMBAT is a shop          */
+#define GBS1_CELL_PRICE   0x7f6d  /* its prices, sixteenths of list price  */
+#define GBS1_CELL_TEMPLE  0x7ee2  /* 1: the next COMBAT is a temple        */
 
 typedef struct gbs1_save {
 	const unsigned char *data;

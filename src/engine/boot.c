@@ -109036,10 +109036,10 @@ static char gbs_pic_letter(short id)
 	return (char)(id < 128 ? 'A' : id < 151 ? 'B' : 'C');
 }
 
+static void gbs_picture_put(short id);
+
 static void gbs_picture(short id)
 {
-	unsigned char ev[20];
-
 	gbs_draw(0);                    /* text printed so far goes up first */
 	if (id <= 0 || id >= 255) {
 		if (g_gbs_pic) {
@@ -109056,6 +109056,14 @@ static void gbs_picture(short id)
 	}
 	if (g_gbs_dax && id >= 112)     /* their big pictures: FRUA's 240.. */
 		id = (short)(id + 128);
+	gbs_picture_put(id);
+}
+
+/* The picture by FRUA's number (gbs_picture has mapped the game's). */
+static void gbs_picture_put(short id)
+{
+	unsigned char ev[20];
+
 	jt399(ev, (short)sizeof ev, 0);
 	ev[0] = 2;
 	ev[6] = (unsigned char)id;
@@ -109066,6 +109074,27 @@ static void gbs_picture(short id)
 	g_gbs_pic = 1;
 	g_gbs_pic_id = (unsigned char)id;
 	g_gbs_shown = 1;
+}
+
+/* After a screen of FRUA's own (the inn's camp, a shop) the play screen is
+ * left half rebuilt: the roster blank, the view dirty, so the next refresh
+ * paints the 3D view over any picture, and l442e still taking the old
+ * picture as "already resident" (-4918) and declining to draw it again.
+ * Rebuilt as gbs_picture rebuilds it when a picture comes down; then the
+ * picture that was up, `pic` (FRUA's number, 0 for none), goes back — the
+ * original reloads it itself at the end of its COMBAT (COAB CMD_Combat,
+ * LoadPic). */
+static void gbs_play_rebuild(short pic)
+{
+	if (g_a5_byte(-27990) != 4)
+		return;
+	g_a5_byte(-4918) = 0;
+	jt23();
+	jt935();
+	jt937(g_a5_long(-27932));
+	jt938();
+	if (pic > 0)
+		gbs_picture_put(pic);
 }
 
 /* TREASURE money, gems, jewelry, count, items...
@@ -109125,7 +109154,7 @@ static void gbs_treasure_gen1(ecl_vm *vm, const ecl_insn *ins)
 	unsigned char        q[GBX_ITEM];
 	char                 name[16];
 	long                 amount[7], bl, r;
-	int                  k, which, nt, num;
+	int                  k, which, nt, num, shop;
 
 	for (k = 0; k < 7; k++)
 		amount[k] = (long)ecl_rvalue(vm, &ins->arg[k]);
@@ -109145,11 +109174,18 @@ static void gbs_treasure_gen1(ecl_vm *vm, const ecl_insn *ins)
 	jt394(name, "ITEM%d.DAX", g_gbs_ecl_file > 0 ? g_gbs_ecl_file : 1);
 	bl = gbs_dax_file_block(name, which, blk, (long)sizeof blk);
 	nt = gbs_dax_items(&table);
-	for (r = 0; r + GBX_ITEM_REC <= bl; r += GBX_ITEM_REC) {
+	/* Shop stock when the shop flag is already up (an outpost's ARMOURY
+	 * sets it, then TREASURE, then COMBAT): staged as the Dark Queen's
+	 * shop stages its own (jt187's flag set) and last first, as jt187
+	 * prepends, so the shop lists the block in its order. */
+	shop = ecl_peek(vm, GBS1_CELL_SHOP) == 1;
+	for (r = shop ? (bl / GBX_ITEM_REC - 1) * GBX_ITEM_REC : 0;
+	     r >= 0 && r + GBX_ITEM_REC <= bl;
+	     r += shop ? -GBX_ITEM_REC : GBX_ITEM_REC) {
 		gbx_item17(blk + r + GBX_ITEM_TAIL, q);
 		num = gbx_table_find(table, nt, q);
 		if (num >= 1 && num <= 254)
-			jt187((short)num, 0);
+			jt187((short)num, (short)shop);
 	}
 }
 
@@ -109220,6 +109256,7 @@ static void gbs_vault(void)
 static void gbs_temple(void)
 {
 	unsigned char ev[20];
+	short         pic = g_gbs_pic ? g_gbs_pic_id : 0;
 
 	gbs_draw(0);
 	jt399(ev, (short)sizeof ev, 0);
@@ -109237,6 +109274,7 @@ static void gbs_temple(void)
 	g_a5_long(-13030) = 0;
 	g_gbs_pic_letter = 0;
 	g_gbs_pic = 0;
+	gbs_play_rebuild(pic);
 	g_gbs_shown = 1;
 }
 
@@ -109254,13 +109292,14 @@ static void gbs_temple(void)
  * price band in rec[40]. Its bands are a table of its own (jt932), so the
  * band is found by asking jt932 what each one makes of 1000 and taking the
  * nearest. Item 255 (a random item in the original) is left out. */
+static void gbs_sell_pile(unsigned short level);
+
 static int gbs_shop(ecl_vm *vm, short type)
 {
 	unsigned char *rec = (unsigned char *)(uintptr_t)g_a5_long(-28006);
 	unsigned char  raw[5 + 9 * 256 / 4];
 	const unsigned char *stock;
-	short          n, i, k, off, count, best = 10;
-	long           want, err, e;
+	short          n, i, off, count;
 
 	if (rec == NULL)
 		return 0;
@@ -109290,7 +109329,29 @@ static int gbs_shop(ecl_vm *vm, short type)
 		stock = raw + off + 1;
 	}
 
-	want = 1000L * (long)(ecl_peek(vm, 0x0028) ? ecl_peek(vm, 0x0028) : 16) / 16;
+	gbs_draw(0);
+	g_gbs_pic = 0;
+	jt73();                         /* the shop sells the pile: start it empty */
+	for (i = count; i >= 1; i--)    /* jt187 prepends, so last first */
+		if (stock[i - 1] >= 1 && stock[i - 1] <= 254)
+			jt187((short)stock[i - 1], 1);
+	gbs_sell_pile(ecl_peek(vm, 0x0028));
+	return 1;
+}
+
+/* FRUA's shop (jt183) over whatever is in the treasure pile, at `level`
+ * sixteenths of list price (0: list price), then the pile emptied. The
+ * Dark Queen's shop fills the pile from its tables first; Champions' and
+ * Death Knights' scripts fill it with TREASURE before their COMBAT. */
+static void gbs_sell_pile(unsigned short level)
+{
+	unsigned char *rec = (unsigned char *)(uintptr_t)g_a5_long(-28006);
+	short          k, best = 10, pic = g_gbs_pic ? g_gbs_pic_id : 0;
+	long           want, err, e;
+
+	if (rec == NULL)
+		return;
+	want = 1000L * (long)(level ? level : 16) / 16;
 	err = 0x7fffffffL;
 	for (k = 1; k <= 20; k++) {
 		e = jt932(1000, k, 1) - want;
@@ -109301,18 +109362,13 @@ static int gbs_shop(ecl_vm *vm, short type)
 			best = k;
 		}
 	}
-
 	gbs_draw(0);
 	g_gbs_pic = 0;
-	jt73();                         /* the shop sells the pile: start it empty */
-	for (i = count; i >= 1; i--)    /* jt187 prepends, so last first */
-		if (stock[i - 1] >= 1 && stock[i - 1] <= 254)
-			jt187((short)stock[i - 1], 1);
 	rec[40] = (unsigned char)best;
 	jt183();
 	jt73();
+	gbs_play_rebuild(pic);
 	g_gbs_shown = 1;
-	return 1;
 }
 
 /* PROGRAM 3: the selected character loses a level (Dark Queen's vampire
@@ -109348,17 +109404,9 @@ static void gbs_inn(void)
 	l473e(0);
 	g_a5_byte(-18486) = 0;
 	g_a5_byte(-27990) = mode;
-	/* The camp leaves the roster blank and the view dirty, and the next
-	 * refresh then painted the 3D view over the picture the script puts
-	 * back up (Champions' outpost: INN, then its own PICTURE 58). Rebuilt
-	 * here, as gbs_picture does when a picture comes down. */
-	if (mode == 4) {
-		g_a5_byte(-4918) = 0;       /* l442e: no picture "already resident" */
-		jt23();
-		jt935();
-		jt937(g_a5_long(-27932));
-		jt938();
-	}
+	/* the script puts its own picture back (Champions' outpost: INN,
+	 * then PICTURE 58) */
+	gbs_play_rebuild(0);
 	g_gbs_shown = 1;
 }
 
@@ -109423,6 +109471,18 @@ static int gbs_combat(ecl_vm *vm)
 	short s;
 
 	if (g_gbs_nmon == 0) {
+		/* Champions and Death Knights: COAB's CMD_Combat — a shop, over
+		 * the pile the script's TREASURE just filled, or a temple */
+		if (g_gbs_dialect != ECL_GEN2 && ecl_peek(vm, GBS1_CELL_SHOP) == 1) {
+			ecl_poke(vm, GBS1_CELL_SHOP, 0);
+			gbs_sell_pile(ecl_peek(vm, GBS1_CELL_PRICE));
+			return 0;
+		}
+		if (g_gbs_dialect != ECL_GEN2 && ecl_peek(vm, GBS1_CELL_TEMPLE) == 1) {
+			ecl_poke(vm, GBS1_CELL_TEMPLE, 0);
+			gbs_temple();
+			return 0;
+		}
 		if (g_gbs_dialect == ECL_GEN2 && ecl_peek(vm, 0x0031) == 1) {
 			ecl_poke(vm, 0x0031, 0);
 			gbs_vault();
