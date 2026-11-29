@@ -1144,6 +1144,14 @@ static void ecs_cop_pal_commit(void)
 	e_cop_pending = 0;
 }
 
+#ifdef FRUA_LOGTICKS
+/* which kind of reband ran, for the tick-stamped log (wrapper below) */
+static short tl_reband_kind;    /* 1 disk hit, 2 RAM hit, 3 grouped cut, 4 full cut */
+#define ecs_reband ecs_reband_body
+#define TL_KIND(k) (tl_reband_kind = (k))
+#else
+#define TL_KIND(k) ((void)0)
+#endif
 static void ecs_reband(short defer)
 {
 	ULONG ch = 0, fh = 0;
@@ -1185,6 +1193,7 @@ static void ecs_reband(short defer)
 		}
 	}
 	if (hit >= 0 && epc_read_blob(hit)) {
+		TL_KIND(1);
 #ifdef FRUA_ECSTRACE
 		dbg_log_num("et: reband CACHE HIT entry = ", (long)hit);
 #endif
@@ -1199,6 +1208,7 @@ static void ecs_reband(short defer)
 		memcpy(s_band_remap, e->rem, EPC_REMAP);
 		dbg_log_num("ecs: reband CLUT-cache hit, remap_same = ",
 		            (long)remap_same);
+		TL_KIND(2);
 	} else {
 		{
 			short ngrp = 0, gb0[4];
@@ -1246,6 +1256,7 @@ static void ecs_reband(short defer)
 				}
 				dbg_log_num("ecs: reband GROUPED bands t*100+b = ",
 				            (long)gb0[1] * 100 + gb0[2]);
+				TL_KIND(3);
 #ifdef FRUA_AMIGAPROF
 				dbg_log_num("ecs: GROUPED cut rl = ",
 				            amiga_prof_rl() - g0);
@@ -1254,6 +1265,7 @@ static void ecs_reband(short defer)
 				quant_banded(s_chunky, ECS_W, ECS_H, s_clut,
 				             ECS_NBANDS, ECS_NCOL, ECS_BITS,
 				             s_band_pal, s_band_remap);
+				TL_KIND(4);
 			}
 		}
 		ecs_unify_border(1);    /* one COLOR00 for the whole border */
@@ -1480,6 +1492,17 @@ static short ecs_sentinel_clut(void);
 static long  ecs_sentinel_pixels(void);
 #endif
 
+#ifdef FRUA_LOGTICKS
+#undef ecs_reband
+static void ecs_reband(short defer)
+{
+	dbg_log("tl: reband ENTER");
+	tl_reband_kind = 0;
+	ecs_reband_body(defer);
+	dbg_log_num("tl: reband EXIT kind(1disk 2ram 3grouped 4fullcut) = ",
+	            (long)tl_reband_kind);
+}
+#endif
 /* Full render: (re-band if dirty), remap the whole surface, convert to the
  * back plane set, flip. */
 static void ecs_render(void)
@@ -1606,6 +1629,7 @@ static void ecs_pend_gather(void)
  * times are rasterlines (~64us); "conv" is the c2p (remap + c2p_amiga_n_rect),
  * the walk's real cost and the same thing the ST composite work attacked. Dumps
  * to DBG.LOG every 8 rect presents (the walk-step present is a rect). */
+static long ap_rr_remap, ap_rr_c2p, ap_rr_px;   /* rect present split (cumulative) */
 static long ap_rect_n, ap_rect_t, ap_full_n, ap_full_t;
 static long ap_conv_t, ap_conv_rows, ap_wall0 = -1;
 static long ap_scanned_rows;    /* rows the narrowed scan actually READ (#63):
@@ -1633,6 +1657,9 @@ static void ecs_prof_dump(void)
 	dbg_log_num("apecs:   q cut       = ", quant_ph_cut);
 	dbg_log_num("apecs:   q remap     = ", quant_ph_remap);
 	dbg_log_num("apecs:   q buckets   = ", quant_ph_buck); }
+	dbg_log_num("apecs:  RECT remap rl (cum) = ", ap_rr_remap);
+	dbg_log_num("apecs:  RECT c2p rl (cum)   = ", ap_rr_c2p);
+	dbg_log_num("apecs:  RECT pixels (cum)   = ", ap_rr_px);
 	dbg_log_num("apecs:  full remap rl= ", ap_remap_t);
 	dbg_log_num("apecs:  full c2p rl  = ", ap_c2pf_t);
 #ifdef FRUA_DIRTYCHECK
@@ -1963,7 +1990,14 @@ static void ecs_present(void)
 		}
 	}
 #ifdef FRUA_AMIGAPROF
-	{ long ap_c0 = amiga_prof_rl();
+	{ extern long g_eph[8]; g_eph[0] += amiga_prof_rl() - ap_t0; g_eph[6]++; }
+	{ long ap_c0 = amiga_prof_rl(); long eph_t = ap_c0; extern long g_eph[8];
+/* g_eph (quickdraw.c's census): rasterlines in each phase of this present —
+ * 0 dirty/quant check 1 pend gather + ink hold 2 ink adopt 3 count pass
+ * 4 convert loop 5 full render; 6 count */
+#define EPH(i) do { long n_ = amiga_prof_rl(); g_eph[i] += n_ - eph_t; eph_t = n_; } while (0)
+#else
+#define EPH(i) do { } while (0)
 #endif
 	/* ★ #16 DO NOT CUT A PALETTE THAT HAS NOT FINISHED ARRIVING.
 	 *
@@ -2009,6 +2043,7 @@ static void ecs_present(void)
 		 * nothing is owed. (Matches the ST force-full's pend reset.) */
 		memset(e_pend, 0, sizeof e_pend);
 		e_pend_init = 1;
+		EPH(5);
 	} else {
 		front = s_planes[s_front];
 		for (p = 0; p < ECS_DEPTH; p++)
@@ -2082,8 +2117,10 @@ static void ecs_present(void)
 
 		/* #dim: before converting, give any new ink a free slot. An
 		 * adoption re-announces its whole band, so the marks are redone. */
+		EPH(1);
 		if (ecs_ink_adopt_scan())
 			ecs_mark_changed();
+		EPH(2);
 
 		/* ★ #165 SCENE CHANGES GO THROUGH THE FLIP, NOT THE VISIBLE PAGE.
 		 * This loop converts changed rows STRAIGHT INTO s_planes[s_front]
@@ -2120,6 +2157,7 @@ static void ecs_present(void)
 				nchg += e_chg[y];       /* marked above */
 				e_pend[y] = 0;
 			}
+			EPH(3);
 			if (nchg >= ECS_TEARFREE_ROWS) {
 #ifdef FRUA_ECSTRACE
 				dbg_log_num("et: TEAR-FREE full render, rows = ",
@@ -2189,6 +2227,7 @@ static void ecs_present(void)
 #endif
 	}
 #ifdef FRUA_AMIGAPROF
+	EPH(4);
 	ap_conv_t += amiga_prof_rl() - ap_c0; }
 #endif
 	/* NEW-INK re-quant trigger: SCHEDULE only — the next full present
@@ -2244,19 +2283,31 @@ static void ecs_present_rect(short x, short y, short w, short h)
 	long ap_t0 = amiga_prof_rl();
 #endif
 
+#ifdef FRUA_RECT32
+	x1 = (short)((x + w + 31) & ~31);   /* EXPERIMENT: see display_aga.c */
+	x  = (short)(x & ~31);
+	if (x1 > ECS_W) x1 = ECS_W;
+#else
 	x1 = (short)((x + w + 7) & ~7);
 	x  = (short)(x & ~7);
+#endif
 	w  = (short)(x1 - x);
 
 #ifdef FRUA_AMIGAPROF
-	{ long ap_c0 = amiga_prof_rl();
+	{ long ap_c0 = amiga_prof_rl(), ap_c1;
 #endif
 	remap_rect(x, y, w, h);
+#ifdef FRUA_AMIGAPROF
+	ap_c1 = amiga_prof_rl();
+	ap_rr_remap += ap_c1 - ap_c0;
+#endif
 	for (p = 0; p < ECS_DEPTH; p++)
 		planes[p] = front + (ULONG)p * ECS_PITCH * ECS_H;
 	c2p_amiga_n_rect(s_remap_buf, ECS_W, planes, ECS_PITCH,
 	                 x, y, w, h, ECS_DEPTH);
 #ifdef FRUA_AMIGAPROF
+	ap_rr_c2p += amiga_prof_rl() - ap_c1;
+	ap_rr_px += (long)w * h;
 	ap_conv_t += amiga_prof_rl() - ap_c0; ap_conv_rows += h; }
 #endif
 	/* Keep the row-diff shadow current for the converted spans. */

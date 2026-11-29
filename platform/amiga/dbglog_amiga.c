@@ -127,6 +127,24 @@ static void log_line(const char *a, const char *b)
 	}
 	if (fh == 0)
 		return;
+#ifdef FRUA_LOGTICKS
+	/* FRUA_LOGTICKS: every line stamped with the guest clock, in 1/50 s
+	 * since the first line, to time a run from its log alone. */
+	{
+		static long t0 = -1;
+		struct DateStamp ds;
+		long t;
+		char num[14];
+
+		DateStamp(&ds);
+		t = ds.ds_Minute * 3000L + ds.ds_Tick;
+		if (t0 < 0) t0 = t;
+		num_to_dec(t - t0, num);
+		Write(fh, (APTR)"[", 1);
+		Write(fh, (APTR)num, str_len(num));
+		Write(fh, (APTR)"] ", 2);
+	}
+#endif
 	if (a != NULL && a[0] != '\0')
 		Write(fh, (APTR)a, str_len(a));
 	if (b != NULL && b[0] != '\0')

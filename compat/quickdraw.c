@@ -329,6 +329,43 @@ long qd_hold_swallowed(void)
  * flipped backends (videl) never skip: their consecutive presents seed
  * different pages, so a "clean" second present still does real work. */
 static int   g_qd_touched = 1;
+#ifdef FRUA_AMIGAPROF
+/* PRESENT CENSUS (2026-11-16, the AGA walk profile that led to the per-page
+ * row debt): what each present was for, and what it cost in rasterlines.
+ * g_pcx: 0 body calls 1 held (H) 2 skipped clean (S) 3 presented (P) |
+ * 4 P with pixels touched 5 P palette-only 6 P idle | 7/8/9 rasterlines spent
+ * in 4/5/6 | 10 qd_set_palette calls 11 of them under 32 entries | 12 rect
+ * presents 13 their rasterlines | 14 idle flushes that landed a palette with
+ * no present | 15 rows the AGA present converted (display_aga.c).
+ * g_pph: present phases in rasterlines (0 cursor_tick 1 cursor_composite
+ * 2 backend hook 4 cursor_restore; 5 count). g_eph: the ECS present's phases
+ * (display_ecs.c). Dumped by qd_pcx_dump at the menu, each step and each full
+ * render (FRUA_STEPTIME / FRUA_MPF in boot.c). */
+#include "../platform/amiga/amiga_prof.h"
+long g_pcx[16];
+long g_pph[8];
+long g_eph[8];
+extern long g_qdt_hits[8];
+static int s_pcx_pix = 1, s_pcx_pal;
+void qd_pcx_dump(const char *why)
+{
+	short i;
+
+	dbg_log(why);
+	dbg_log_num("pcx: rl now = ", amiga_prof_rl());
+	for (i = 0; i < 16; i++)
+		dbg_log_num("pcx: c = ", (long)i * 100000000L + g_pcx[i] % 100000000L);
+	for (i = 0; i < 7; i++)
+		dbg_log_num("pcx: q = ", (long)i * 100000000L + g_qdt_hits[i] % 100000000L);
+	for (i = 0; i < 6; i++)
+		dbg_log_num("pcx: p = ", (long)i * 100000000L + g_pph[i] % 100000000L);
+	for (i = 0; i < 7; i++)
+		dbg_log_num("pcx: e = ", (long)i * 100000000L + g_eph[i] % 100000000L);
+}
+#define PCX_PIX() (s_pcx_pix = 1)
+#else
+#define PCX_PIX() ((void)0)
+#endif
 
 /* #63 DIRTY ROWS. The backend's full present diffs all 200 surface rows on
  * every present to find the ~10 that moved, and that scan is its single
@@ -368,13 +405,13 @@ void qd_touch_all(void)
 		}
 	}
 #endif
-	g_qd_touched = 1;
+	g_qd_touched = 1; PCX_PIX();
 	planar_touch_all();
 }
 
 void qd_touch_rows(short y0, short y1)
 {
-	g_qd_touched = 1;
+	g_qd_touched = 1; PCX_PIX();
 	planar_touch_rows(y0, y1);
 }
 
@@ -651,8 +688,18 @@ static int   g_cursor_saved;
 static char qd_present_body(void)
 {
 	int had_cursor;
+#ifdef FRUA_AMIGAPROF
+	long pcx_t0 = amiga_prof_rl();
+	/* classified at ENTRY: cursor_composite below touches rows itself */
+	int  pcx_k = s_pcx_pix ? 4 : (s_pcx_pal ? 5 : 6);
+
+	g_pcx[0]++;
+#endif
 
 	if (g_present_suppress || g_present_hold) {
+#ifdef FRUA_AMIGAPROF
+		g_pcx[1]++;
+#endif
 #ifdef FRUA_KBTRACE
 		g_kbt_qdsuppressed++;
 #endif
@@ -670,6 +717,9 @@ static char qd_present_body(void)
 	if (!g_qd_touched && g_present_pages == 1 && !s_pal_def_on) {
 		qd_pal_pend_flush();             /* nothing drawn: the palette IS the frame */
 		QDT(6);                          /* #63: presents skipped clean */
+#ifdef FRUA_AMIGAPROF
+		g_pcx[2]++;
+#endif
 #ifdef FRUA_MONOPROF
 		g_qdp_counts[7]++;               /* clean presents skipped */
 #endif
@@ -679,13 +729,34 @@ static char qd_present_body(void)
 	g_qdp_counts[g_qdp_src & 7]++;
 	g_qdp_src = 0;
 #endif
+#ifdef FRUA_AMIGAPROF
+	{
+		long pp0 = amiga_prof_rl(), pp1;
+
+		qd_cursor_tick();
+		pp1 = amiga_prof_rl();
+		g_pph[0] += pp1 - pp0;
+		cursor_composite();
+		g_pph[1] += amiga_prof_rl() - pp1;
+		g_pph[5]++;
+	}
+#else
 	qd_cursor_tick();                /* (re)push the VBL cursor sprite if dirty */
 	cursor_composite();              /* no-op when the VBL cursor is active     */
+#endif
 #ifdef FRUA_CLICKMARK
 	qd_dbg_draw_mark();              /* overlay the debug click crosshair        */
 #endif
+#ifdef FRUA_AMIGAPROF
+	{
+		long pp0 = amiga_prof_rl();
+#endif
 	if (g_present_hook != NULL)
 		g_present_hook();
+#ifdef FRUA_AMIGAPROF
+		g_pph[2] += amiga_prof_rl() - pp0;
+	}
+#endif
 	if (s_pal_def_on) {
 		/* the pixels are up: now the band they were drawn for */
 		s_pal_def_on = 0;
@@ -707,7 +778,16 @@ static char qd_present_body(void)
 	}
 #endif
 	had_cursor = g_cursor_saved;    /* the pointer went out in this frame */
+#ifdef FRUA_AMIGAPROF
+	{
+		long pp0 = amiga_prof_rl();
+
+		cursor_restore();
+		g_pph[4] += amiga_prof_rl() - pp0;
+	}
+#else
 	cursor_restore();
+#endif
 	/* #152: frame on screen is current. Cleared LAST — cursor_composite/
 	 * cursor_restore above grab the pixel pointer (marking touched) but
 	 * are net-neutral writes already reflected in the pack. */
@@ -732,6 +812,16 @@ static char qd_present_body(void)
 	 * hiding it. Rows only: the #152 "nothing to present" flag stays clear. */
 	if (had_cursor)
 		planar_touch_rows(g_cursor_save_y, (short)(g_cursor_save_y + 16));
+#ifdef FRUA_LOGTICKS
+	dbg_log("tl: present P done");
+#endif
+#ifdef FRUA_AMIGAPROF
+	g_pcx[3]++;
+	g_pcx[pcx_k]++;
+	g_pcx[pcx_k + 3] += amiga_prof_rl() - pcx_t0;
+	s_pcx_pix = 0;
+	s_pcx_pal = 0;
+#endif
 	return 'P';
 }
 
@@ -836,10 +926,19 @@ void qd_present_rect(short x, short y, short w, short h)
 	 * everything. Step renders and menu paths never run under a hold. */
 	if (g_present_hold > 0)
 		return;
+#ifdef FRUA_AMIGAPROF
+	{
+		long pcx_r0 = amiga_prof_rl();
+#endif
 	if (g_present_rect_hook != NULL)
 		g_present_rect_hook(x, y, w, h);
 	else if (g_present_hook != NULL)
 		g_present_hook();            /* fall back to a full present */
+#ifdef FRUA_AMIGAPROF
+		g_pcx[12]++;
+		g_pcx[13] += amiga_prof_rl() - pcx_r0;
+	}
+#endif
 	qd_pal_pend_flush();
 }
 
@@ -851,6 +950,10 @@ void qd_palette_idle_flush(void)
 {
 	if (g_present_hold > 0 || g_present_suppress)
 		return;
+#ifdef FRUA_AMIGAPROF
+	if (s_pal_pend_hi >= s_pal_pend_lo)
+		g_pcx[14]++;
+#endif
 	qd_pal_pend_flush();
 }
 
@@ -911,7 +1014,7 @@ static int qd_screen_pixels_core(unsigned char **pixels, short *rowBytes,
 		 * never reaches the row diff, which is why FRUA_DIRTYCHECK reported
 		 * zero while the screen went stale. It polices rows within a
 		 * present; it cannot police a present that never happened. */
-		g_qd_touched = 1;
+		g_qd_touched = 1; PCX_PIX();
 		if (!mark) {
 			/* #63: caller names its own rows via qd_touch_rows. */
 		} else
@@ -2006,7 +2109,7 @@ void CopyBits(const BitMap *srcBits, const BitMap *dstBits,
 	if (!SectRect(&dstBits->bounds, &port_clip, &dst_clip))
 		return;
 
-	g_qd_touched = 1;                /* #152: about to write pixels */ QDT(2);
+	g_qd_touched = 1; PCX_PIX();     /* #152: about to write pixels */ QDT(2);
 
 	/* Clip dst to dst_clip, mirroring trims into src. */
 	if (dst.left < dst_clip.left) {
@@ -2352,6 +2455,12 @@ void qd_set_palette(const RGBColor *colors, short first, short count)
 		tmp[i].b = (unsigned char)(colors[i].blue  >> 8);
 		g_palette[first + i] = tmp[i];
 	}
+#ifdef FRUA_AMIGAPROF
+	g_pcx[10]++;
+	if (count < 32)
+		g_pcx[11]++;
+	s_pcx_pal = 1;
+#endif
 	dsp = dsp_detect();
 	if (dsp != NULL && dsp->hw_palette && dsp->palette_with_present
 	    && !s_pal_blackout) {

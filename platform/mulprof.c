@@ -24,13 +24,17 @@
 
 #ifdef FRUA_MULPROF
 
-/* Direct-indexed, NOT a linear scan: this runs on every 32x32 multiply in the
- * program, millions of times a drive. A 256-way probe would dominate the very
- * thing it measures. Collisions are counted, not resolved — if the collision
- * count is a small fraction of the total the histogram is trustworthy, and if
- * it is not, the table is too small and the numbers say so. */
-#define MP_SLOTS        256
-#define MP_IDX(r)       (((unsigned long)(r) >> 2) & (MP_SLOTS - 1))
+/* Hashed, with a SHORT probe (16 slots at most), not a full scan: this runs on
+ * every 32x32 multiply in the program, millions of times a drive, and a
+ * 256-way scan would dominate the very thing it measures. (It was
+ * direct-mapped over 256 slots until the 2026-11-16 profile, which had more
+ * sites than that could hold; 4096 slots at two-byte granularity now.) A call
+ * whose 16 probes are all taken is counted as a collision, not recorded — if
+ * the collision count is a small fraction of the total the histogram is
+ * trustworthy, and if it is not, the table is too small and the numbers say
+ * so. */
+#define MP_SLOTS        4096
+#define MP_IDX(r)       (((unsigned long)(r) >> 1) & (MP_SLOTS - 1))
 
 static unsigned long mp_ret[MP_SLOTS];
 static unsigned long mp_hit[MP_SLOTS];
@@ -54,14 +58,23 @@ long __wrap___mulsi3(long a, long b)
 	mp_calls++;
 	if (ret == 0)
 		mp_zeroret++;
-	if (!mp_used[i]) {
-		mp_used[i] = 1;
-		mp_ret[i]  = ret;
-		mp_hit[i]  = 1;
-	} else if (mp_ret[i] == ret)
-		mp_hit[i]++;
-	else
-		mp_collide++;
+	{
+		int probe;
+		for (probe = 0; probe < 16; probe++, i = (i + 1) & (MP_SLOTS - 1)) {
+			if (!mp_used[i]) {
+				mp_used[i] = 1;
+				mp_ret[i]  = ret;
+				mp_hit[i]  = 1;
+				break;
+			}
+			if (mp_ret[i] == ret) {
+				mp_hit[i]++;
+				break;
+			}
+		}
+		if (probe == 16)
+			mp_collide++;
+	}
 
 	return __real___mulsi3(a, b);
 }
@@ -86,7 +99,7 @@ void mul_prof_dump(void)
 	{
 		unsigned long prev = 0xFFFFFFFFUL, previ = 0;
 
-		for (shown = 0; shown < 24; shown++) {
+		for (shown = 0; shown < 40; shown++) {
 			unsigned long best = 0, bi = MP_SLOTS;
 
 			for (i = 0; i < MP_SLOTS; i++) {
@@ -140,8 +153,8 @@ void mul_prof_dump(void)
  * magnitude of what was suppressed, so that stays visible rather than silent.
  */
 
-#define DP_SLOTS        256
-#define DP_IDX(r)       (((unsigned long)(r) >> 2) & (DP_SLOTS - 1))
+#define DP_SLOTS        4096   /* probed, as MP_SLOTS above */
+#define DP_IDX(r)       (((unsigned long)(r) >> 1) & (DP_SLOTS - 1))
 
 static unsigned long dp_ret[DP_SLOTS];
 static unsigned long dp_hit[DP_SLOTS];
@@ -174,14 +187,23 @@ static void dp_note(unsigned long ret)
 	dp_calls++;
 	if (ret == 0)
 		dp_zeroret++;
-	if (!dp_used[i]) {
-		dp_used[i] = 1;
-		dp_ret[i]  = ret;
-		dp_hit[i]  = 1;
-	} else if (dp_ret[i] == ret)
-		dp_hit[i]++;
-	else
-		dp_collide++;
+	{
+		int probe;
+		for (probe = 0; probe < 16; probe++, i = (i + 1) & (DP_SLOTS - 1)) {
+			if (!dp_used[i]) {
+				dp_used[i] = 1;
+				dp_ret[i]  = ret;
+				dp_hit[i]  = 1;
+				break;
+			}
+			if (dp_ret[i] == ret) {
+				dp_hit[i]++;
+				break;
+			}
+		}
+		if (probe == 16)
+			dp_collide++;
+	}
 }
 
 unsigned long __wrap___udivsi3(unsigned long a, unsigned long b)
@@ -312,7 +334,7 @@ void div_prof_dump(void)
 	/* Same non-destructive selection sort as mul_prof_dump: walk downwards by
 	 * "largest count strictly below the last one taken" so the counters stay
 	 * cumulative across however many dumps a drive produces. */
-	for (shown = 0; shown < 24; shown++) {
+	for (shown = 0; shown < 40; shown++) {
 		unsigned long best = 0, bi = DP_SLOTS;
 
 		for (i = 0; i < DP_SLOTS; i++) {

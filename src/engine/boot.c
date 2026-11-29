@@ -16437,7 +16437,11 @@ static void render_3d_faithful(unsigned char *px, short pitch, short sw, short s
 		static short dpn;
 		extern void div_prof_dump(void);
 
-		if (++dpn >= 8) { dpn = 0; div_prof_dump(); }
+		if (++dpn >= 8) { dpn = 0; div_prof_dump();
+#ifdef FRUA_MULPROF
+			{ extern void mul_prof_dump(void); mul_prof_dump(); }
+#endif
+		}
 	}
 #endif
 #ifdef FRUA_R3DPROF
@@ -17687,6 +17691,11 @@ static void jt312(unsigned char *page)
 			dbg_log_num("FULL render ticks ", g_mpf_t2 - g_mpf_t1);
 			dbg_log_num("FULL hud ticks    ", g_mpf_f2 - g_mpf_t2);
 			dbg_log_num("FULL present ticks", ft - g_mpf_f2);
+			dbg_log_num("FULL total ticks  ", ft - g_mpf_t0);
+			dbg_log_num("FULL at TickCount ", ft);
+#ifdef FRUA_AMIGAPROF
+			{ extern void qd_pcx_dump(const char *); qd_pcx_dump("pcx@full"); }
+#endif
 			{
 				extern long g_mpf_h0, g_mpf_h1, g_mpf_h2;
 				extern long g_ms_seed_px, g_ms_exp_px, g_ms_calls;
@@ -17753,6 +17762,11 @@ static void jt312(unsigned char *page)
 			dbg_log_num("step setup ticks  ", g_mpf_t1 - g_mpf_t0);
 			dbg_log_num("step render ticks ", g_mpf_t2 - g_mpf_t1);
 			dbg_log_num("step present ticks", t3 - g_mpf_t2);
+			dbg_log_num("step total ticks  ", t3 - g_mpf_t0);
+			dbg_log_num("step at TickCount ", t3);
+#ifdef FRUA_AMIGAPROF
+			{ extern void qd_pcx_dump(const char *); qd_pcx_dump("pcx@step"); }
+#endif
 		}
 #endif
 	}
@@ -31078,10 +31092,19 @@ static short menu_run(const menu_item_t *items, short n, void *proc,
 
 	port_cursor_reveal();                /* first mouse-driven screen */
 	dbg_log("menu: modal up");           /* harness readiness marker */
+#ifdef FRUA_STEPTIME
+	dbg_log_num("menu: TickCount at modal up = ", (long)TickCount());
+#ifdef FRUA_AMIGAPROF
+	{ extern void qd_pcx_dump(const char *); qd_pcx_dump("pcx@menu"); }
+#endif
+#endif
 #ifdef FRUA_DIVPROF
 	/* #125: the boot window ends exactly here, so this is the dump that
 	 * matches #124's profile window. */
 	{ extern void div_prof_dump(void); div_prof_dump(); }
+#ifdef FRUA_MULPROF
+	{ extern void mul_prof_dump(void); mul_prof_dump(); }
+#endif
 #endif
 /* FRUA_PLANAR too: the counters live beside dc_cover_span inside the planar
  * block, and a plain `make MACHINE=amiga` does NOT define FRUA_PLANAR — only
@@ -69188,6 +69211,9 @@ static unsigned char l192c(short duration)
 	jt66();                                          /* 0x1930 */
 	start = jt100();                                 /* 0x1934 */
 	end = duration + start;                          /* 0x193e-0x1946 */
+#ifdef FRUA_LOGTICKS
+	dbg_log_num("tl: l192c wait ENTER, duration ticks = ", (long)duration);
+#endif
 
 #ifdef FRUA_CYCTRACE
 	{
@@ -69218,6 +69244,9 @@ static unsigned char l192c(short duration)
 		break;                                   /* → L19b0 (339 + any other key exit) */
 	}
 
+#ifdef FRUA_LOGTICKS
+	dbg_log_num("tl: l192c wait EXIT, waited ticks = ", (long)(jt100() - start));
+#endif
 	result = (jt100() >= end) ? (unsigned char)32    /* L19b0 0x19b0 timeout -> space */
 	                          : (unsigned char)key;  /* else the key's low byte */
 	jt1088();                                        /* 0x19c8 */

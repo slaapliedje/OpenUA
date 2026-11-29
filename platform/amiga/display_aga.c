@@ -815,7 +815,11 @@ static void aga_present(void)
 		}
 #endif
 		for (y = 0; y < AGA_H; y++) {
+#ifdef FRUA_AMIGAPROF
+			{ extern long g_pcx[16]; g_pcx[15] += aga_dt_ready_row(y); }
+#else
 			(void)aga_dt_ready_row(y);
+#endif
 			aga_dt_copy_row(back, y);
 		}
 #ifdef FRUA_AMIGAPROF
@@ -890,8 +894,16 @@ static void aga_present_rect(short x, short y, short w, short h)
 	if (w <= 0 || h <= 0)
 		return;
 
+#ifdef FRUA_RECT32
+	/* EXPERIMENT (not shipped): 32-align, so the whole span takes the
+	 * 32-pixel transpose and none of it the 8-pixel tail. */
+	x1 = (short)((x + w + 31) & ~31);
+	x  = (short)(x & ~31);
+	if (x1 > AGA_W) x1 = AGA_W;
+#else
 	x1 = (short)((x + w + 7) & ~7);         /* byte-align the cell */
 	x  = (short)(x & ~7);
+#endif
 
 #ifdef FRUA_PLANAR
 	/* Row debt: this goes to the FRONT page only, so the back page owes these
