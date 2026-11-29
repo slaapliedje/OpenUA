@@ -109319,6 +109319,17 @@ static void gbs_inn(void)
 	l473e(0);
 	g_a5_byte(-18486) = 0;
 	g_a5_byte(-27990) = mode;
+	/* The camp leaves the roster blank and the view dirty, and the next
+	 * refresh then painted the 3D view over the picture the script puts
+	 * back up (Champions' outpost: INN, then its own PICTURE 58). Rebuilt
+	 * here, as gbs_picture does when a picture comes down. */
+	if (mode == 4) {
+		g_a5_byte(-4918) = 0;       /* l442e: no picture "already resident" */
+		jt23();
+		jt935();
+		jt937(g_a5_long(-27932));
+		jt938();
+	}
 	g_gbs_shown = 1;
 }
 
