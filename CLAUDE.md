@@ -449,7 +449,12 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   0x7ea8 (`GBS1_CELL_TRAIN`), not 0x0030. Their 3 is not the Dark Queen's
   drain (COAB: the party is killed) and is left unhandled. Without 0 and
   9 the outpost menu's INN and HALL fell straight back to the menu, which
-  looked like a menu that took no input.
+  looked like a menu that took no input. COMBAT with no monsters is a
+  shop when cell 0x7f6c is 1 (over the pile the script's TREASURE just
+  staged, priced by 0x7f6d in sixteenths of list price) and a temple when
+  0x7ee2 is (COAB CMD_Combat; `GBS1_CELL_SHOP/PRICE/TEMPLE`). After the
+  shop, the temple or the inn, `gbs_play_rebuild` restores the play screen
+  and the script's picture.
   Scripts and maps
   are numbered separately in these games — Dark Queen has 47 scripts over 20
   maps.
