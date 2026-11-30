@@ -1430,6 +1430,7 @@ static void gbs_area_load(short geo_num);
 static void gbs_arrive(void);
 static void gbs_step(void);
 static int  gbs_look(void);
+static int  gbs_bigpic_is_games(short id);
 static int  gbs_holds_edge(short ns, short ew);
 static unsigned char g_gbs_edge;        /* the Dark Queen's cell 0x21 */
 
@@ -97444,8 +97445,11 @@ static void l579e(short id)
 	 * resource layer spins in its headless retry poll (the overland
 	 * map-editor hang).  l33ac strips the trailing %d digit and opens the
 	 * base "<name>.ctl", so BIGPIC.CTL / BIGPIX.CTL are both reachable. */
+	/* PORT (ADR-0023): Champions' big pictures are FRUA's 240..249
+	 * (gbs_dax_art), all in the design's BIGPIC; 248 and 249 would
+	 * otherwise be looked for in FRUA's BIGPIX and show FRUA's art. */
 	name = jt488(ua_strs_at(0x752),         /* "bigpi%c%d" */
-	             (id < 248) ? 99 : 120,
+	             (id < 248 || gbs_bigpic_is_games(id)) ? 99 : 120,
 	             (int)(unsigned char)g_a5_byte(-23185));
 	l33ac(name, id, (short)0, (short)0, (void **)&g_a5_24260);
 	l3f3c((short)32, (short)255);           /* install the picture's palette range */
@@ -109059,6 +109063,14 @@ static void gbs_picture(short id)
 	if (g_gbs_dax && id >= 112)     /* their big pictures: FRUA's 240.. */
 		id = (short)(id + 128);
 	gbs_picture_put(id);
+}
+
+/* Is big picture `id` (FRUA's number) one of Champions' or Death Knights'
+ * own, which gbs_dax_art put in the design's BIGPIC from 240 on? Then l579e
+ * reads it there, not in FRUA's BIGPIX (248 and up). */
+static int gbs_bigpic_is_games(short id)
+{
+	return g_gbs_dax && g_gbs_active && id >= 240;
 }
 
 /* The picture by FRUA's number (gbs_picture has mapped the game's). */
