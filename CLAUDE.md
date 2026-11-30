@@ -455,7 +455,7 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   a Champions "door" edge (slot set, door flag set) becomes FRUA's
   passable-but-textured byte, so Throtl's gate square is drawn walled
   where DOS draws an open archway (stock wall art, not the game's).
-  And the hall recomputes a member's to-hit (rec[384], CoK 0x18c):
+  And the load recomputes a member's to-hit (jt21; rec[384], CoK 0x18c):
   Molly writes back 40 where DOS keeps 42.
   PROGRAM in these games: 0 is the training hall and 9 the inn's camp, as
   in the Dark Queen (COAB CMD_Program); the hall's class mask is cell
