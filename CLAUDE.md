@@ -455,8 +455,14 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   a Champions "door" edge (slot set, door flag set) becomes FRUA's
   passable-but-textured byte, so Throtl's gate square is drawn walled
   where DOS draws an open archway (stock wall art, not the game's).
-  And the load recomputes a member's to-hit (jt21; rec[384], CoK 0x18c):
-  Molly writes back 40 where DOS keeps 42.
+  The load recomputes a member's to-hit (jt21; rec[384], CoK 0x18c), and
+  so does DOS (it loads 40 and writes 42): a kender with a hoopak hits at
+  +2 in both Krynn games (Champions GAME.OVR 0x36780, DQK.EXE 0x9d6d,
+  after the elf's weapon bonus; `KRYNN_HOOPAK_TOHIT`), so Molly writes
+  back 42 and all 17 member files match DOS's H. Champions' elf bonus
+  covers weapon types 22..26, 18 and 19 where the Dark Queen's and
+  FRUA's cover 21..27: not carried (the ruleset does not tell the two
+  games apart there).
   PROGRAM in these games: 0 is the training hall and 9 the inn's camp, as
   in the Dark Queen (COAB CMD_Program); the hall's class mask is cell
   0x7ea8 (`GBS1_CELL_TRAIN`), not 0x0030. Their 3 is not the Dark Queen's
