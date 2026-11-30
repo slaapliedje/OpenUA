@@ -88,6 +88,10 @@ long gbv_write(const unsigned char *cells, unsigned char x, unsigned char y,
 #define GBS1_CELL_SCRIPT  0x4bf2  /* the script running                    */
 #define GBS1_CELL_DUNGEON 0x4be6  /* 1 in a dungeon                        */
 #define GBS1_CELL_CLOCK   0x4bc7  /* minutes, tens of minutes, hours       */
+/* 0x4bf0 east-west, 0x4bf1 north-south: the square the party stood on
+ * before its last step (COAB area1 lastXPos/lastYPos, set every pass of
+ * the 3D loop just before the step; script 32 puts the party back there) */
+#define GBS1_CELL_LAST    0x4bf0
 #define GBS1_CELL_TRAIN   0x7ea8  /* classes the training hall trains     */
 /* COMBAT with no monsters (COAB ovr003 CMD_Combat, area2 EnterShop 0x6d8,
  * field_6DA, EnterTemple 0x5c4 in word cells) */

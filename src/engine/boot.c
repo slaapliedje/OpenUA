@@ -107889,6 +107889,7 @@ static unsigned char  g_gbs_backdrop;               /* LOAD_FILES' combat set  *
  * the save the game reads (gbs_dax_save), whose loader loads them again. */
 static short          g_gbs1_sets[4][2] = { { 0, 1 }, { -1, -1 }, { -1, -1 }, { -1, -1 } };
 static char           g_gbs1_from;          /* the game's save the party came from */
+static short          g_gbs1_last_x = -1, g_gbs1_last_y;  /* gbs1_note_square */
 static unsigned char  g_gbs_index[GBS_MAPS][2];
 static short          g_gbs_nindex = -1;            /* -1: not read yet        */
 static char           g_gbs_ready, g_gbs_active, g_gbs_init_pending;
@@ -111615,6 +111616,7 @@ static void gbs_new_game(void)
 	g_gbs_nmon = 0;
 	g_gbs_want_map = 0;
 	g_gbs_backdrop = 0;
+	g_gbs1_last_x = -1;
 	gbs1_sets_new();
 }
 
@@ -112165,6 +112167,17 @@ static void gbs_after(void)
 	g_event_modal_shown = 1;        /* l63c0 rebuilds the command bar */
 }
 
+/* Keep the square the party stands on once an arrival or a step is over,
+ * scripts' moves included, for the next step's GBS1_CELL_LAST. COAB's 3D
+ * loop stores it in the cells on every pass, after vmRun1 and just before
+ * the step, so the step's scripts see the square it was taken from; the
+ * port runs them after the step, so gbs_step writes the one kept here. */
+static void gbs1_note_square(void)
+{
+	g_gbs1_last_x = (short)(signed char)g_a5_byte(-12288);
+	g_gbs1_last_y = (short)(signed char)g_a5_byte(-12287);
+}
+
 /* The party has just arrived in the area (the landing-cell event site). */
 static void gbs_arrive(void)
 {
@@ -112174,6 +112187,7 @@ static void gbs_arrive(void)
 	g_gbs_edge = 0;                 /* DQK 0x32d4b, before initialEntry */
 	gbs_run(ECL_ENTRY_INIT);
 	gbs_after();
+	gbs1_note_square();
 }
 
 /* The party has just taken a step (jt297's event site). */
@@ -112181,6 +112195,10 @@ static void gbs_step(void)
 {
 	if (!g_gbs_active)
 		return;
+	if (g_gbs_dialect != ECL_GEN2 && g_gbs1_last_x >= 0) {
+		ecl_poke(&g_gbs_vm, GBS1_CELL_LAST, (unsigned short)g_gbs1_last_x);
+		ecl_poke(&g_gbs_vm, GBS1_CELL_LAST + 1, (unsigned short)g_gbs1_last_y);
+	}
 	if (g_gbs_init_pending) {       /* arrived by a path gbs_arrive is not on */
 		g_gbs_init_pending = 0;
 		gbs_run(ECL_ENTRY_INIT);
@@ -112188,6 +112206,7 @@ static void gbs_step(void)
 	gbs_run(ECL_ENTRY_STEP);
 	gbs_run(ECL_ENTRY_SEARCH);
 	gbs_after();
+	gbs1_note_square();
 }
 
 /* A step off the edge of a Dark Queen map. FRUA's maps are toroidal
