@@ -443,7 +443,20 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   vm_init_ecl) and LOAD_FILES in a dungeon sets 0x4bc5. Checked: DOS
   Champions loads the port's saves (the party, the outpost, a member
   removed in the hall), and DOS Death Knights the port's save of its
-  save C (the eulogy at 7,13, as the original save shows it).
+  save C (the eulogy at 7,13, as the original save shows it). In a
+  DUNGEON too (Champions' Throtl, script and map 32, saves G/H in
+  data/work/cok-saves): DOS writes 0x4bc5 = 32 and the sets (1,1),-1,-1
+  for LOAD_PIECES 1,2,255 (0x4be7/0x4be8 set: set 1 only), the port
+  loads G on its square and a port save one step on matches DOS's H but
+  for 0x4c3c (a counter no script reads: 1 at the outpost, +1 entering
+  Throtl, +1 a step) and scratch cells; DOS loads it. 0x4bf0/0x4bf1 are
+  the square before the last step (COAB lastXPos/lastYPos,
+  `GBS1_CELL_LAST`, `gbs1_note_square`). The view there still differs:
+  a Champions "door" edge (slot set, door flag set) becomes FRUA's
+  passable-but-textured byte, so Throtl's gate square is drawn walled
+  where DOS draws an open archway (stock wall art, not the game's).
+  And the hall recomputes a member's to-hit (rec[384], CoK 0x18c):
+  Molly writes back 40 where DOS keeps 42.
   PROGRAM in these games: 0 is the training hall and 9 the inn's camp, as
   in the Dark Queen (COAB CMD_Program); the hall's class mask is cell
   0x7ea8 (`GBS1_CELL_TRAIN`), not 0x0030. Their 3 is not the Dark Queen's
