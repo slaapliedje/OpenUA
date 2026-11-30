@@ -422,7 +422,20 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   scripts write the first three, about 100 times each in Champions):
   `gbs_seed` fills all five, `gbs_apply` carries the first three back as
   it does the Dark Queen's 0x34/0x35/0x11 (`GBS_CELL_X` etc.). The
-  overland map (0x4bc3/0x4bc4 while 0x4be6 is 0) is not played. Their
+  OVERLAND plays (`gbs_overland_turn`, from jt948's loop in place of the
+  walk, while 0x4be6 is 0 and 0x4cf7 set; Champions GAME.OVR
+  0x19b9a..0x1a46b): the square is 0x4bc3/0x4bc4 on a 38 x 15 grid that
+  is FRUA's own overland (l2cf4/jt928 draw the mark, jt171 the pad, the
+  step is l3a28 to the byte, 12 hours), the map big picture 121
+  (Champions) / 112 (Death Knights); vmRun1 sees the direction in 0x4bea
+  and cancels the step with 0x7ec9 = 255; a NEWECL onto it runs vmRun1
+  and searchLocation first (COAB sub_29677). Champions' 120/121 are
+  FRUA's 248/249, which l579e would look for in BIGPIX
+  (`gbs_bigpic_is_games`). Not yet: the mark is FRUA's glyph, not
+  Champions' square; fights there use the dungeon floor, not WILDCOM;
+  saving on the overland writes the dungeon square (the cells carry the
+  overland one); script text shows doubled spaces and a space before
+  the punctuation after a string. Their
   SAVES load: SAVGAMx.DAT (Champions) / .PTY (Death Knights) in SAVE,
   listed by jt582 (`gbs_dax_save_load`, reader `gbs1_read` in gbsave.c,
   reference gbsave.py `Gen1Save`, whose docstring has the layout: COAB's
