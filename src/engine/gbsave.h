@@ -98,6 +98,19 @@ long gbv_write(const unsigned char *cells, unsigned char x, unsigned char y,
 #define GBS1_CELL_SHOP    0x7f6c  /* 1: the next COMBAT is a shop          */
 #define GBS1_CELL_PRICE   0x7f6d  /* its prices, sixteenths of list price  */
 #define GBS1_CELL_TEMPLE  0x7ee2  /* 1: the next COMBAT is a temple        */
+/* The overland (Champions GAME.OVR 0x19b9a..0x1a46b): the party's square
+ * on the 38 x 15 map (area1 0x186/0x188), set while 0x4be6 is 0; the menu
+ * there runs while 0x4cf7 (area1 0x3ee) is set; 0x4bea reads the
+ * direction just picked, 0..7 from north clockwise (GAME.OVR 0x9a26: the
+ * engine's own byte, not the cell); a script that sets 0x7ec9 (area2
+ * 0x592) to 255 in vmRun1 cancels the step. */
+#define GBS1_CELL_OVX     0x4bc3
+#define GBS1_CELL_OVY     0x4bc4
+#define GBS1_CELL_OVMENU  0x4cf7
+#define GBS1_CELL_DIR     0x4bea
+#define GBS1_CELL_NOSTEP  0x7ec9
+#define GBS1_OV_W         38
+#define GBS1_OV_H         15
 
 typedef struct gbs1_save {
 	const unsigned char *data;

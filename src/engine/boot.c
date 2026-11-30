@@ -1430,7 +1430,9 @@ static void gbs_area_load(short geo_num);
 static void gbs_arrive(void);
 static void gbs_step(void);
 static int  gbs_look(void);
+static int  gbs_overland(void);
 static int  gbs_bigpic_is_games(short id);
+static short gbs_overland_turn(void);
 static int  gbs_holds_edge(short ns, short ew);
 static unsigned char g_gbs_edge;        /* the Dark Queen's cell 0x21 */
 
@@ -5374,7 +5376,15 @@ static void jt948(void)
 				g_a5_byte(-22281) = 0;
 				g_a5_byte(-5221) = 0;
 			}
-			if ((short)g_a5_18878 >= 5) {
+			if ((short)g_a5_18878 >= 5 && gbs_overland()) {
+				/* PORT (ADR-0023): Champions' or Death Knights'
+				 * overland, in place of the walk: Encamp (4) goes
+				 * on to the camp below; a turn that loaded a map
+				 * is picked up at the loop head. */
+				res = gbs_overland_turn();
+				if (res != 4)
+					continue;
+			} else if ((short)g_a5_18878 >= 5) {
 				/* DUNGEON: run the faithful unified walk + command loop
 				 * (jt240 -> l63c0, a_deep=1). It registers the walk input
 				 * sources (l6256) AND the command bar (jt179/jt148), then
@@ -8882,6 +8892,8 @@ static void jt938(void)
 
 	PROBE("jt938");
 	if (g_a5_27990 == 3)                    /* L0844 deep arm — deferred */
+		return;
+	if (gbs_overland())                     /* PORT: as FRUA's overland */
 		return;
 	if (h == NULL)
 		return;
@@ -19295,6 +19307,8 @@ static void port_draw_compass(void)
 {
 	short letter;
 
+	if (gbs_overland())                      /* the map has the screen */
+		return;
 	jt1193();                                /* clip = full screen */
 	/* The -27980 direction table is 8 entries (the 8 compass points,
 	 * first byte = 'N'/'E'/'S'/'W' for the cardinals). Facing is [1,8];
@@ -107895,6 +107909,12 @@ static unsigned char  g_gbs_backdrop;               /* LOAD_FILES' combat set  *
 static short          g_gbs1_sets[4][2] = { { 0, 1 }, { -1, -1 }, { -1, -1 }, { -1, -1 } };
 static char           g_gbs1_from;          /* the game's save the party came from */
 static short          g_gbs1_last_x = -1, g_gbs1_last_y;  /* gbs1_note_square */
+/* The overland (gbs_overland_turn): the direction last picked (cell
+ * 0x4bea); a NEWECL was followed, so vmRun1 and searchLocation run before
+ * the menu (COAB sub_29677); the map and the party's mark are on screen;
+ * Move was chosen, so the arrows step (GAME.OVR's byte 0x8858). */
+static unsigned char  g_gbs1_dir;
+static char           g_gbs_ov_fresh, g_gbs_ov_up, g_gbs_ov_move;
 static unsigned char  g_gbs_index[GBS_MAPS][2];
 static short          g_gbs_nindex = -1;            /* -1: not read yet        */
 static char           g_gbs_ready, g_gbs_active, g_gbs_init_pending;
@@ -109043,6 +109063,8 @@ static char gbs_pic_letter(short id)
 }
 
 static void gbs_picture_put(short id);
+static void gbs_ov_show(void);
+static short gbs_ov_picture(void);
 
 static void gbs_picture(short id)
 {
@@ -109051,7 +109073,9 @@ static void gbs_picture(short id)
 		if (g_gbs_pic) {
 			g_gbs_pic = 0;
 			jt399(&g_a5_byte(-22302), 2, 0);
-			if (g_a5_byte(-27990) == 4) {
+			if (gbs_overland())
+				g_gbs_ov_up = 0;
+			else if (g_a5_byte(-27990) == 4) {
 				jt23();
 				jt935();
 				jt937(g_a5_long(-27932));
@@ -109103,6 +109127,11 @@ static void gbs_play_rebuild(short pic)
 	if (g_a5_byte(-27990) != 4)
 		return;
 	g_a5_byte(-4918) = 0;
+	if (gbs_overland()) {           /* the map goes back up next turn */
+		jt23();
+		g_gbs_ov_up = 0;
+		return;
+	}
 	jt23();
 	jt935();
 	jt937(g_a5_long(-27932));
@@ -109556,6 +109585,18 @@ static int gbs_combat(ecl_vm *vm)
 	l159a(ev, 0);
 	g_a5_long(-13030) = 0;
 	g_gbs_shown = 1;
+	/* out of a dungeon the game puts the overland map back up after a
+	 * fight (COAB CMD_Combat, load_bigpic(0x79)), not the 3D view */
+	if (g_gbs_dialect != ECL_GEN2 && ecl_peek(vm, GBS1_CELL_DUNGEON) == 0
+	 && g_a5_byte(-27982) == 0) {
+		g_gbs_ov_up = 0;
+		if (gbs_overland())
+			gbs_ov_show();          /* the map and the party's mark */
+		else {
+			g_a5_byte(-4918) = 0;
+			gbs_picture_put(gbs_ov_picture());
+		}
+	}
 	return g_a5_byte(-27982) != 0;
 }
 
@@ -109670,8 +109711,15 @@ static int gbs_var(void *ctx, unsigned short addr, unsigned short *v, int write)
 	unsigned char *who;
 
 	(void)ctx;
-	if (g_gbs_dialect != ECL_GEN2)
+	if (g_gbs_dialect != ECL_GEN2) {
+		/* the overland direction just picked: Champions' getter
+		 * (GAME.OVR 0x9a26) answers 0x4bea from the engine's byte */
+		if (addr == GBS1_CELL_DIR && !write) {
+			*v = g_gbs1_dir;
+			return 1;
+		}
 		return 0;
+	}
 	if (addr >= GBV_CELL_CLOCK && addr < GBV_CELL_CLOCK + GBV_CLOCK_N) {
 		/* The clock: in the Dark Queen it IS these script cells (one byte
 		 * each, carried lazily: a script adds 15 days, or sets the minutes
@@ -110130,6 +110178,7 @@ static int gbs_script_load(short id)
 		return 0;
 	}
 	g_gbs_script = (unsigned char)id;
+	g_gbs_ov_up = 0;                /* whatever is on screen, not the map */
 	/* Champions and Death Knights: loading a script puts the party in a
 	 * dungeon (COAB ovr008 vm_init_ecl, area cell 0x4be6 = 1, after a
 	 * NEWECL and after a saved game loads); a script in a town or on the
@@ -111630,6 +111679,8 @@ static void gbs_new_game(void)
 	g_gbs_want_map = 0;
 	g_gbs_backdrop = 0;
 	g_gbs1_last_x = -1;
+	g_gbs1_dir = 0;
+	g_gbs_ov_fresh = g_gbs_ov_up = g_gbs_ov_move = 0;
 	gbs1_sets_new();
 }
 
@@ -112145,6 +112196,7 @@ static void gbs_run(int entry)
 		}
 	}
 	g_gbs_running = 0;
+	g_gbs_ov_fresh = (char)(hops > 0 && g_gbs_dialect != ECL_GEN2);
 	gbs_show();                     /* whatever the script left unshown */
 	if (status == ECL_FAULT)
 		dbg_log_num("gbs: script FAULT at offset ", (long)g_gbs_vm.fault_pc);
@@ -112167,7 +112219,9 @@ static void gbs_after(void)
 	g_gbs_sprite_up = 0;
 	jt399(&g_a5_byte(-22302), 2, 0);
 	port_event_tail_hold();
-	if (g_a5_byte(-27990) == 4) {
+	if (gbs_overland())
+		g_gbs_ov_up = 0;        /* the map goes back up, not the 3D view */
+	else if (g_a5_byte(-27990) == 4) {
 		jt23();
 		jt935();
 		jt937(g_a5_long(-27932));
@@ -112220,6 +112274,147 @@ static void gbs_step(void)
 	gbs_run(ECL_ENTRY_SEARCH);
 	gbs_after();
 	gbs1_note_square();
+}
+
+/* THE OVERLAND of Champions and Death Knights. A script that clears 0x4be6
+ * has put the party out of the dungeon (COAB game_state WildernessMap), and
+ * with 0x4cf7 set the game's own overland menu runs (GAME.OVR 0x19cb0:
+ * "Move Encamp"; Move turns the bar into "Exit" and the arrows into steps,
+ * 0x1a08a, eight directions). The map is a big picture, 38 x 15 squares
+ * of 8 pixels from (8,8), with the party's mark on its square: FRUA's own
+ * overland is the same, so FRUA's mark (l2cf4 draws it, jt928 puts back
+ * what was under it) and direction pad (jt171) serve. A step is COAB's
+ * 3D loop: vmRun1 with the direction in 0x4bea, then the step unless the
+ * script set 0x7ec9 to 255 (0x1a41d), then searchLocation. The step
+ * (0x19b9a) is FRUA's l3a28 to the byte: the old square into 0x4bf0/
+ * 0x4bf1, the new one clamped to the map, the mark moved, 12 hours on
+ * the clock. The picture is the one the overland script shows, which the
+ * engine also puts back after a fight there (COAB load_bigpic(0x79)):
+ * Champions' 121 (script 16), Death Knights' 112 (script 17). */
+static int gbs_overland(void)
+{
+	return g_gbs_ready && g_gbs_active && g_gbs_dialect != ECL_GEN2
+	    && g_gbs_script != 0
+	    && ecl_peek(&g_gbs_vm, GBS1_CELL_DUNGEON) == 0
+	    && ecl_peek(&g_gbs_vm, GBS1_CELL_OVMENU) != 0;
+}
+
+/* The overland's big picture, by FRUA's number. */
+static short gbs_ov_picture(void)
+{
+	return (short)(gbs_dax_dialect() == ECL_GEN1_DOK ? 112 + 128 : 121 + 128);
+}
+
+/* The map and the party's mark, as the cells have them. */
+static void gbs_ov_show(void)
+{
+	unsigned char *h = (unsigned char *)(uintptr_t)g_a5_long(-28006);
+	unsigned char  x, y;
+
+	if (h == NULL)
+		return;
+	x = (unsigned char)ecl_peek(&g_gbs_vm, GBS1_CELL_OVX);
+	y = (unsigned char)ecl_peek(&g_gbs_vm, GBS1_CELL_OVY);
+	if (x >= GBS1_OV_W)
+		x = GBS1_OV_W - 1;
+	if (y >= GBS1_OV_H)
+		y = GBS1_OV_H - 1;
+	if (!g_gbs_ov_up) {
+		g_a5_byte(-4918) = 0;   /* l442e: not already resident */
+		gbs_picture_put(gbs_ov_picture());
+		g_gbs_shown = 0;
+		h[37] = x;
+		h[38] = y;
+		l2cf4();
+		g_gbs_ov_up = 1;
+	} else if (h[37] != x || h[38] != y) {      /* a script moved it */
+		jt928();
+		h[37] = x;
+		h[38] = y;
+		l2cf4();
+	}
+}
+
+/* A script entry run on the overland; what it showed takes the map down. */
+static void gbs_ov_run(int entry)
+{
+	gbs_run(entry);
+	if (g_gbs_shown)
+		g_gbs_ov_up = 0;
+	gbs_after();
+}
+
+/* One turn of the overland, from the play loop in place of the walk: 4
+ * when the party camps (the loop runs the camp), else 0. */
+static short gbs_overland_turn(void)
+{
+	static const signed char dx[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
+	static const signed char dy[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+	unsigned char *h = (unsigned char *)(uintptr_t)g_a5_long(-28006);
+	unsigned char  roster = g_a5_byte(-24140);
+	short          pick, x, y;
+
+	if (h == NULL)
+		return 0;
+	if (g_gbs_ov_fresh) {           /* a NEWECL: COAB sub_29677 */
+		g_gbs_ov_fresh = 0;
+		gbs_ov_show();
+		gbs_ov_run(ECL_ENTRY_STEP);
+		if (!g_gbs_ov_fresh && gbs_overland())
+			gbs_ov_run(ECL_ENTRY_SEARCH);
+		return 0;
+	}
+	g_a5_byte(-24140) = 0;          /* the arrows are not the roster's */
+	for (;;) {
+		gbs_ov_show();
+		if (!g_gbs_ov_move) {
+			jt179(1);
+			pick = jt182("", (long)(uintptr_t)"Move Encamp", 0, g_a5_22281);
+			if (g_a5_24139 != 0)
+				continue;
+			if (pick == 0)
+				g_gbs_ov_move = 1;
+			else if (pick == 1) {
+				g_a5_byte(-24140) = roster;
+				g_gbs_ov_up = 0;        /* the camp has the screen */
+				return 4;
+			}
+			continue;
+		}
+		jt179(0);
+		pick = jt171((long)(uintptr_t)"", (long)(uintptr_t)"Exit", 1, 0,
+		             (short)h[38], (short)h[37]);
+		if (g_a5_24139 == 0 || pick == 27) {
+			if (pick == 0 || pick == 27)
+				g_gbs_ov_move = 0;
+			continue;
+		}
+		if (pick >= 129 && pick <= 136)
+			break;
+	}
+	g_a5_byte(-24140) = roster;
+	g_gbs1_dir = (unsigned char)(pick == 136 ? 0 : pick - 128);
+	ecl_poke(&g_gbs_vm, GBS1_CELL_NOSTEP, 0);
+	gbs_ov_run(ECL_ENTRY_STEP);
+	if (g_gbs_ov_fresh || !gbs_overland())
+		return 0;               /* vmRun1 went elsewhere: no step */
+	if (ecl_peek(&g_gbs_vm, GBS1_CELL_NOSTEP) < 255) {
+		gbs_ov_show();
+		x = (short)ecl_peek(&g_gbs_vm, GBS1_CELL_OVX);
+		y = (short)ecl_peek(&g_gbs_vm, GBS1_CELL_OVY);
+		ecl_poke(&g_gbs_vm, GBS1_CELL_LAST, (unsigned short)x);
+		ecl_poke(&g_gbs_vm, GBS1_CELL_LAST + 1, (unsigned short)y);
+		x = (short)(x + dx[g_gbs1_dir]);
+		y = (short)(y + dy[g_gbs1_dir]);
+		x = x < 0 ? 0 : x >= GBS1_OV_W ? GBS1_OV_W - 1 : x;
+		y = y < 0 ? 0 : y >= GBS1_OV_H ? GBS1_OV_H - 1 : y;
+		ecl_poke(&g_gbs_vm, GBS1_CELL_OVX, (unsigned short)x);
+		ecl_poke(&g_gbs_vm, GBS1_CELL_OVY, (unsigned short)y);
+		gbs_ov_show();          /* the mark moves */
+		jt914((short)12, (short)3);
+	}
+	gbs_ov_run(ECL_ENTRY_SEARCH);
+	return 0;
 }
 
 /* A step off the edge of a Dark Queen map. FRUA's maps are toroidal
