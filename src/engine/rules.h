@@ -150,6 +150,13 @@ enum { RACE_ELF, RACE_HALF_ELF, RACE_DWARF, RACE_GNOME, RACE_HALFLING,
 #define KRYNN_TOHIT(rec) ((g_rules->knights \
 	&& (KRYNN_GOD(rec) == 3 \
 	    || (KRYNN_GOD(rec) == 6 && RACE((rec)[88]) == RACE_DWARF))) ? 1 : 0)
+/* A kender (race 5) wielding a hoopak (item type 0x43) hits at +2: both
+ * games add it to the weapon's to-hit right after the elf's weapon bonus
+ * (Champions GAME.OVR 0x36780, DQK.EXE 0x9d6d); FRUA has no such rule. */
+#define KRYNN_KENDER 5
+#define KRYNN_HOOPAK 0x43
+#define KRYNN_HOOPAK_TOHIT(rec, itype) ((g_rules->knights \
+	&& (rec)[88] == KRYNN_KENDER && (itype) == KRYNN_HOOPAK) ? 2 : 0)
 #define KRYNN_SPELL_BYTE 346
 #define KRYNN_GOD_SPELLS(god) \
 	((unsigned char)("\000\001\004\010\160\200\000\100"[(god) & 7]))

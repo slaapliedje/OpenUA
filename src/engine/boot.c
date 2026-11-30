@@ -43655,6 +43655,7 @@ static void l08f4(unsigned char *m)
 		if ((it >= 21 && it <= 27) || it == 19 || it == 18)
 			tmp++;
 	}
+	tmp = (short)(tmp + KRYNN_HOOPAK_TOHIT(m, item[40]));   /* PORT: Krynn's */
 	m[384] = (unsigned char)(m[384] + tmp);         /* to-hit += bonus(+prof) */
 
 	m[389] = base[itype * 16 + 9];
