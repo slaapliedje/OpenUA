@@ -112306,6 +112306,24 @@ static void gbs_run(int entry)
 	else if (status == ECL_BUDGET)
 		dbg_log("gbs: script spent its budget (waiting on an opcode not wired yet)");
 	gbs_apply();
+	/* Champions and Death Knights, a NEWECL into a 3D area: as on the
+	 * overland (gbs_overland_turn), the new script's vmRun1 and then its
+	 * searchLocation run straight after its initial entry (COAB
+	 * sub_29677). DOS's Kalaman save shows it: the initial entry sets
+	 * 0x4c06 to 1, vmRun1 leaves at once while it is 1, and
+	 * searchLocation clears it (and works out day or night again from
+	 * the hour the overland step left). A chain from either is followed
+	 * by the call it makes. */
+	if (g_gbs_ov_fresh && !gbs_overland()) {
+		unsigned char script;
+
+		g_gbs_ov_fresh = 0;
+		ecl_poke(&g_gbs_vm, GBS1_CELL_NOSTEP, 0);
+		script = g_gbs_script;
+		gbs_run(ECL_ENTRY_STEP);
+		if (g_gbs_script == script && !gbs_overland())
+			gbs_run(ECL_ENTRY_SEARCH);
+	}
 }
 
 /* After any script text or move: the play screen is rebuilt exactly as l4d26
