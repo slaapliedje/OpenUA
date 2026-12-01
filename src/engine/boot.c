@@ -109330,8 +109330,11 @@ static void gbs_temple(void)
 	g_gbs_shown = 1;
 }
 
-/* The shop opcode (0x3c in the Dark Queen; Champions calls the number
- * PROTECTION): one operand, a shop type 1..9. What each type stocks is three
+/* The shop opcode (0x3c in the Dark Queen and Death Knights; Greybox's
+ * table calls it PROTECTION): one operand, a shop type, 1..9 in the Dark
+ * Queen and 1..8 in Death Knights, whose stock lists are in its START.EXE
+ * (gbs_dax_shop) and whose price is cell 0x7f6d as in Champions' shops.
+ * What each Dark Queen type stocks is three
  * tables in the game's executable, read from the design's DQK.EXE
  * (g_gbs_dqk_items), or, in a converted design, from the GBSHOP.DAT
  * tools/gbgeo.py --exe copies them into ("GBP1", u8 count, then per shop
@@ -109345,6 +109348,7 @@ static void gbs_temple(void)
  * band is found by asking jt932 what each one makes of 1000 and taking the
  * nearest. Item 255 (a random item in the original) is left out. */
 static void gbs_sell_pile(unsigned short level);
+static short gbs_dax_shop(short type, const unsigned char **stock);
 
 static int gbs_shop(ecl_vm *vm, short type)
 {
@@ -109355,6 +109359,16 @@ static int gbs_shop(ecl_vm *vm, short type)
 
 	if (rec == NULL)
 		return 0;
+	if (g_gbs_dax) {
+		if ((count = gbs_dax_shop(type, &stock)) == 0)
+			return 0;
+		jt73();         /* the script's picture stays, as Champions' does */
+		for (i = count; i >= 1; i--)
+			if (stock[i - 1] >= 1 && stock[i - 1] <= 254)
+				jt187((short)stock[i - 1], 1);
+		gbs_sell_pile(ecl_peek(vm, GBS1_CELL_PRICE));
+		return 1;
+	}
 	if (type < 1)
 		type = 1;
 	if (g_gbs_dqk_items != NULL) {
@@ -109896,8 +109910,8 @@ static int gbs_op(void *ctx, ecl_vm *vm, const ecl_insn *ins)
 		if (g_gbs_mon[g_gbs_nmon][0] != 0)
 			g_gbs_nmon++;
 		return ECL_HOST_OK;
-	case 0x3c:                      /* a shop, in the Dark Queen */
-		if (g_gbs_dialect != ECL_GEN2 || ins->argc < 1)
+	case 0x3c:                      /* a shop: Dark Queen, Death Knights */
+		if ((g_gbs_dialect != ECL_GEN2 && !g_gbs_dax) || ins->argc < 1)
 			return ECL_HOST_UNHANDLED;
 		return gbs_shop(vm, (short)ecl_rvalue(vm, &ins->arg[0]))
 		       ? ECL_HOST_OK : ECL_HOST_UNHANDLED;
@@ -110550,53 +110564,84 @@ static int gbs_dax_items(const unsigned char **table)
 	return n;
 }
 
-/* Their item words (gbs_word): the twenty of the game's own (START.EXE,
- * unpacked from EXEPACK) that the Dark Queen moves past FRUA's 126, under
- * the Dark Queen's numbers (gbx_word_source). Read once per design
- * folder; NULL for a number none moves to, or a design that is neither. */
-static const char *gbs_dax_word(short idx)
+/* What the engine reads out of their START.EXE (unpacked from EXEPACK),
+ * once per design folder: the item words, and Death Knights' shop stock.
+ * 0 for a design that is neither game. */
+static char          g_gbs_start_words[GBX_WORDS + 1][GBX_WORD_MAX];
+static unsigned char g_gbs_shop_n[GBX_DKK_SHOPS];
+static unsigned char g_gbs_shop_items[GBX_DKK_SHOPS][GBX_SHOP_MAX];
+static char          g_gbs_start_has_words, g_gbs_start_has_shops;
+
+static void gbs_dax_start(void)
 {
-	static char have[202], ok;
-	static char words[GBX_WORDS + 1][GBX_WORD_MAX];
+	static char have[202];
 	const char *dir = (const char *)&g_a5_31336;
-	short       k;
-	int         src;
+	short       k, refnum;
+	long        len = 0, got = 0, m;
+	unsigned char *exe = NULL, *img = NULL;
 
-	if (strcmp(dir, have) != 0) {
-		short          refnum;
-		long           len = 0, got = 0, m;
-		unsigned char *exe = NULL, *img = NULL;
-
-		for (k = 0; k < (short)sizeof have - 1 && dir[k] != 0; k++)
-			have[k] = dir[k];
-		have[k] = 0;
-		ok = 0;
-		refnum = gbs_dax_game() ? gbs_open_game("START.EXE") : -1;
-		if (refnum >= 0) {
-			if (GetEOF(refnum, &len) == noErr && len > 0 && len < 262144L
-			 && (exe = (unsigned char *)NewPtr(len)) != NULL
-			 && (img = (unsigned char *)NewPtr(262144L)) != NULL) {
-				while (got < len) {
-					short n = jt401(refnum, exe + got,
-					                (short)(len - got > 16384 ? 16384 : len - got));
-					if (n <= 0)
-						break;
-					got += n;
-				}
-				m = gbx_unexepack(exe, got, img, 262144L);
-				ok = m > 0 && gbx_game_words(img, m, words) == 0;
-			}
-			jt411(refnum);
-			if (exe != NULL)
-				DisposePtr((Ptr)exe);
-			if (img != NULL)
-				DisposePtr((Ptr)img);
-			dbg_file_num("gbs: the game's item words read", (long)ok);
+	if (strcmp(dir, have) == 0)
+		return;
+	for (k = 0; k < (short)sizeof have - 1 && dir[k] != 0; k++)
+		have[k] = dir[k];
+	have[k] = 0;
+	g_gbs_start_has_words = g_gbs_start_has_shops = 0;
+	refnum = gbs_dax_game() ? gbs_open_game("START.EXE") : -1;
+	if (refnum < 0)
+		return;
+	if (GetEOF(refnum, &len) == noErr && len > 0 && len < 262144L
+	 && (exe = (unsigned char *)NewPtr(len)) != NULL
+	 && (img = (unsigned char *)NewPtr(262144L)) != NULL) {
+		while (got < len) {
+			short n = jt401(refnum, exe + got,
+			                (short)(len - got > 16384 ? 16384 : len - got));
+			if (n <= 0)
+				break;
+			got += n;
+		}
+		m = gbx_unexepack(exe, got, img, 262144L);
+		if (m > 0) {
+			g_gbs_start_has_words = gbx_game_words(img, m, g_gbs_start_words) == 0;
+			g_gbs_start_has_shops = gbx_dkk_shops(img, m, g_gbs_shop_n,
+			                                      g_gbs_shop_items) == 0;
 		}
 	}
-	if (!ok || (src = gbx_word_source(idx)) == 0)
+	jt411(refnum);
+	if (exe != NULL)
+		DisposePtr((Ptr)exe);
+	if (img != NULL)
+		DisposePtr((Ptr)img);
+	dbg_file_num("gbs: the game's item words read", (long)g_gbs_start_has_words);
+	dbg_file_num("gbs: the game's shop tables read", (long)g_gbs_start_has_shops);
+}
+
+/* Their item words (gbs_word): the twenty of the game's own that the Dark
+ * Queen moves past FRUA's 126, under the Dark Queen's numbers
+ * (gbx_word_source). NULL for a number none moves to, or a design that is
+ * neither game. */
+static const char *gbs_dax_word(short idx)
+{
+	int src;
+
+	gbs_dax_start();
+	if (!g_gbs_start_has_words || (src = gbx_word_source(idx)) == 0)
 		return NULL;
-	return words[src];
+	return g_gbs_start_words[src];
+}
+
+/* Death Knights' shop `type` (gbs_shop): its count, its item numbers in
+ * *stock; 0 when the design has no such tables (Champions has none: its
+ * shops are TREASURE then COMBAT). The type is clamped to 1..8 as the
+ * game clamps it (GAME.OVR 0x30ef). */
+static short gbs_dax_shop(short type, const unsigned char **stock)
+{
+	gbs_dax_start();
+	if (!g_gbs_start_has_shops)
+		return 0;
+	if (type < 1 || type > GBX_DKK_SHOPS)
+		type = 1;
+	*stock = g_gbs_shop_items[type - 1];
+	return g_gbs_shop_n[type - 1];
 }
 
 /* A monster of Champions or Death Knights (gbs_monster): block num - 1 of

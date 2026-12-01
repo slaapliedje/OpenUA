@@ -47,6 +47,17 @@ int gbx_game_words(const unsigned char *img, long len,
  * or 0 for a number it moves nothing to. */
 int gbx_word_source(int number);
 
+/* Death Knights' shop stock (tools/gbdaxmon.py dkk_shops): out of the
+ * unpacked START.EXE image, for shops 1..8 the count in n[t - 1] and the
+ * item numbers in items[t - 1] (item k is ITEM0.DAX entry k - 1, as
+ * GAME.OVR 0x1b063 loads them). 0, or GBX_ESHORT when the image is not
+ * Death Knights' or the tables do not follow on. */
+#define GBX_DKK_SHOPS   8
+#define GBX_SHOP_MAX   64
+int gbx_dkk_shops(const unsigned char *img, long len,
+                  unsigned char n[GBX_DKK_SHOPS],
+                  unsigned char items[GBX_DKK_SHOPS][GBX_SHOP_MAX]);
+
 /* ---- items ------------------------------------------------------------ */
 
 /* The 17 item bytes as the game keeps them (a record from +0x2e, or a

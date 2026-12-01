@@ -214,6 +214,34 @@ def game_words(start_exe):
     return out
 
 
+DKK_IMAGE = 82336      # Death Knights' START.EXE load image (gbrules.py)
+DKK_DS = 0xbce0        # ... where its data segment starts
+DKK_SHOPS = 8
+
+
+def dkk_shops(start_exe):
+    """Death Knights' shop stock: [items of shop 1, .. shop 8], each a list
+    of item numbers (item k is ITEM0.DAX entry k - 1, as item_table numbers
+    them: GAME.OVR 0x1b063 loads entry k - 1 into slot k).
+
+    The shop is opcode 0x3c (Greybox's PROTECTION; GAME.OVR 0x30ef): its
+    operand, clamped to 1..8, picks first = DS:0x07 + type and count =
+    DS:0x0f + type, and the stock is DS:0x17 + i for i in first ..
+    first + count - 1. Each list follows on from the last, which is the
+    check that these are the tables."""
+    img = unexepack(start_exe)
+    if len(img) != DKK_IMAGE:
+        raise GbDaxMonError("not Death Knights' START.EXE")
+    ds = img[DKK_DS:]
+    first, count = ds[0x08:0x10], ds[0x10:0x18]
+    out = []
+    for t in range(DKK_SHOPS):
+        if (t and first[t] != first[t - 1] + count[t - 1]) or first[t] < 1:
+            raise GbDaxMonError("no shop tables")
+        out.append(list(ds[0x17 + first[t]:0x17 + first[t] + count[t]]))
+    return out
+
+
 def design_words(words):
     """{word number past FRUA's: the game's word} for the twenty WORD_MAP
     moves there."""

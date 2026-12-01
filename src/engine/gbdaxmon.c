@@ -174,6 +174,35 @@ int gbx_word_source(int number)
 	return 0;
 }
 
+/* The shop, opcode 0x3c (GAME.OVR 0x30ef): its operand, clamped to 1..8,
+ * picks first = DS:0x07 + type and count = DS:0x0f + type, and stocks
+ * DS:0x17 + i for i in first .. first + count - 1. The data segment is
+ * where rules_gb.c finds it in the same image. */
+#define DKK_IMAGE 82336L
+#define DKK_DS    0xbce0L
+
+int gbx_dkk_shops(const unsigned char *img, long len,
+                  unsigned char n[GBX_DKK_SHOPS],
+                  unsigned char items[GBX_DKK_SHOPS][GBX_SHOP_MAX])
+{
+	const unsigned char *ds = img + DKK_DS;
+	int t, i;
+
+	if (len != DKK_IMAGE)
+		return GBX_ESHORT;
+	for (t = 0; t < GBX_DKK_SHOPS; t++) {
+		unsigned first = ds[0x08 + t], count = ds[0x10 + t];
+
+		if (first < 1 || count > GBX_SHOP_MAX
+		 || (t > 0 && first != (unsigned)ds[0x07 + t] + ds[0x0f + t]))
+			return GBX_ESHORT;
+		n[t] = (unsigned char)count;
+		for (i = 0; i < (int)count; i++)
+			items[t][i] = ds[0x17 + first + i];
+	}
+	return 0;
+}
+
 /* ---- items ------------------------------------------------------------ */
 
 static unsigned char spell(unsigned char b)

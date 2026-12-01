@@ -3,6 +3,8 @@
  * by tests/test_gbdaxmon.py. Not part of any engine build.
  *
  *   gbdaxmon_host words START.EXE        the 125 words, a line each
+ *   gbdaxmon_host shops START.EXE        Death Knights' 8 shops, a line
+ *                                        of item numbers each
  *   gbdaxmon_host source N               gbx_word_source(N)
  *   gbdaxmon_host items FILE             each 17-byte entry of FILE as the
  *                                        Dark Queen's, a line of hex each
@@ -73,6 +75,22 @@ int main(int argc, char **argv)
 		}
 		for (k = 1; k <= GBX_WORDS; k++)
 			printf("%s\n", words[k]);
+		return 0;
+	}
+	if (strcmp(argv[1], "shops") == 0) {
+		static unsigned char n[GBX_DKK_SHOPS], it[GBX_DKK_SHOPS][GBX_SHOP_MAX];
+		long m = gbx_unexepack(a, slurp(argv[2], a, sizeof a), b, sizeof b);
+		int  t, i, k;
+
+		if (m < 0 || (k = gbx_dkk_shops(b, m, n, it)) != 0) {
+			printf("ERR %ld\n", m < 0 ? m : (long)k);
+			return 0;
+		}
+		for (t = 0; t < GBX_DKK_SHOPS; t++) {
+			for (i = 0; i < n[t]; i++)
+				printf(i ? " %d" : "%d", it[t][i]);
+			printf("\n");
+		}
 		return 0;
 	}
 	if (strcmp(argv[1], "source") == 0) {

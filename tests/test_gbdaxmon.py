@@ -47,17 +47,30 @@ def write(tmp_path, name, data):
 
 # ---- a synthetic EXEPACK program ----------------------------------------
 
-def exepack(image):
+def exepack(image, fill_at=None):
     """`image` (a multiple of 16 bytes) as an EXEPACK program: its first
-    part copied, a run of one byte filled, its last part copied."""
+    part copied, a run of one byte filled, its last part copied. The run
+    is the middle third, or 16 bytes from `fill_at`."""
     assert len(image) % 16 == 0
-    third = len(image) // 3
-    a, b = image[:third], image[2 * third:]
+    if fill_at is None:
+        third = len(image) // 3
+        a, b = image[:third], image[2 * third:]
+    else:
+        a, b = image[:fill_at], image[fill_at + 16:]
     fill = len(image) - len(a) - len(b)
     image = a + bytes([0x55]) * fill + b
-    stream = (a + struct.pack("<H", len(a)) + b"\xb3"
+    def copies(part, last):
+        # a copy is 64 KB at most; the unpacker runs the stream backwards,
+        # so the first piece is the one marked last
+        out = b""
+        for k in range(0, len(part), 0xfff0):
+            piece = part[k:k + 0xfff0]
+            out += piece + struct.pack("<H", len(piece)) + (
+                b"\xb3" if last and k == 0 else b"\xb2")
+        return out
+    stream = (copies(a, True)
               + b"\x55" + struct.pack("<H", fill) + b"\xb0"
-              + b + struct.pack("<H", len(b)) + b"\xb2")
+              + copies(b, False))
     stream += b"\xff" * (-len(stream) % 16)
     cs = len(stream) // 16
     head = struct.pack("<8H", 0, 0, 0, 0, 0, 0, len(image) // 16, 0) + b"RB"
@@ -103,6 +116,47 @@ def test_words_survive_packing(cbin, tmp_path):
     ref = G.game_words(exe)[1:]
     assert ref == words
     assert run(cbin, "words", p) == ref
+
+
+def shop_image(first, count, stock):
+    image = bytearray(G.DKK_IMAGE)
+    ds = G.DKK_DS
+    image[ds + 0x08:ds + 0x10] = bytes(first)
+    image[ds + 0x10:ds + 0x18] = bytes(count)
+    image[ds + 0x18:ds + 0x18 + len(stock)] = bytes(stock)
+    return bytes(image)
+
+
+def c_shops(cbin, tmp_path, image):
+    # the filled run well past the data segment's tables
+    exe, unpacked = exepack(image, len(image) - 32)
+    assert unpacked[:-32] == image[:-32]
+    return exe, run(cbin, "shops", write(tmp_path, "START.EXE", exe))
+
+
+def test_dkk_shops(cbin, tmp_path):
+    count = [3, 1, 2, 0, 4, 1, 1, 5]
+    first = [1]
+    for c in count[:-1]:
+        first.append(first[-1] + c)
+    stock = list(range(10, 10 + sum(count)))
+    exe, out = c_shops(cbin, tmp_path, shop_image(first, count, stock))
+    ref = G.dkk_shops(exe)
+    assert ref[0] == [10, 11, 12] and ref[3] == [] and ref[7] == stock[-5:]
+    assert out == [" ".join(map(str, s)) for s in ref]
+
+
+def test_dkk_shops_refused(cbin, tmp_path):
+    # the lists must follow on, or these are not the tables
+    exe, out = c_shops(cbin, tmp_path, shop_image([1, 5] + [9] * 6, [3] * 8, []))
+    with pytest.raises(G.GbDaxMonError):
+        G.dkk_shops(exe)
+    assert out == ["ERR -1"]
+    # nor is a load image of another length Death Knights'
+    exe, out = c_shops(cbin, tmp_path, bytes(1024))
+    with pytest.raises(G.GbDaxMonError):
+        G.dkk_shops(exe)
+    assert out == ["ERR -1"]
 
 
 def test_word_sources(cbin):
@@ -209,6 +263,13 @@ def test_real_words(cbin, stem):
     folder = game(stem)
     exe = os.path.join(folder, "START.EXE")
     assert run(cbin, "words", exe) == G.game_words(open(exe, "rb").read())[1:]
+
+
+def test_real_dkk_shops(cbin):
+    exe = os.path.join(game("DKKRAW"), "START.EXE")
+    ref = G.dkk_shops(open(exe, "rb").read())
+    assert [len(s) for s in ref] == [15, 7, 6, 2, 3, 3, 3, 30]
+    assert run(cbin, "shops", exe) == [" ".join(map(str, s)) for s in ref]
 
 
 @pytest.mark.parametrize("stem", ["COKRAW", "DKKRAW"])
