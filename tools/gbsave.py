@@ -99,7 +99,10 @@ with the memory kept. Both games ship saves at script 0 (no game begun).
 write_gen1 writes one the game loads, over one of its own (which game,
 the game area and what is not given come from it). The wall sets are
 COAB's setBlocks: (WALLDEF block, symbol set 1..3) for each set LOAD_PIECES
-loaded, -1 for none; on loading, COAB loads the 3D map in 0x4bc5 and each
+loaded, -1 for none. Death Knights' four are its slots 0..3 in order, each
+(block, slot) (GAME.OVR DS:0xc078, written at 0x3aa7f), and its 3D areas
+load their block into slot 0: Kalaman's is (2, 0), and (2, 1) there stops
+the game with "unable to load 2 from 8x8d1". On loading, COAB loads the 3D map in 0x4bc5 and each
 set again only when the first set's block is not 0, and only when the
 game state is not 0 (the start menu, as in a save made from the hall).
 

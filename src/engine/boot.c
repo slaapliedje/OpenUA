@@ -107912,9 +107912,11 @@ static unsigned char  g_gbs_script;                 /* the loaded script, or 0 *
 static unsigned char  g_gbs_want_map;               /* LOAD_FILES, pending     */
 static unsigned char  g_gbs_backdrop;               /* LOAD_FILES' combat set  */
 /* Champions' and Death Knights' wall sets, COAB's setBlocks: (WALLDEF
- * block, symbol set 1..3) for each set LOAD_PIECES loaded, -1 none
- * (gbs1_load_pieces). The port draws its own walls; these are kept for
- * the save the game reads (gbs_dax_save), whose loader loads them again. */
+ * block, symbol set) for each set LOAD_PIECES loaded, -1 none
+ * (gbs1_load_pieces): Champions' sets 1..3 at [set - 1], Death Knights'
+ * slots 0..3 at [slot] (GAME.OVR DS:0xc078). The port draws its own
+ * walls; these are kept for the save the game reads (gbs_dax_save),
+ * whose loader loads them again. */
 static short          g_gbs1_sets[4][2] = { { 0, 1 }, { -1, -1 }, { -1, -1 }, { -1, -1 } };
 static char           g_gbs1_from;          /* the game's save the party came from */
 static short          g_gbs1_last_x = -1, g_gbs1_last_y;  /* gbs1_note_square */
@@ -108768,6 +108770,18 @@ static void gbs1_walldef(const ecl_vm *vm, int set, int blk)
 {
 	int area = ecl_peek(vm, 0x7f12), n, i;
 
+	/* Death Knights has four slots, 0..3, and its loader (GAME.OVR
+	 * 0x3a84f, 8X8D at 0x3d74c) writes only its own: table[slot] =
+	 * (block, slot) at DS:0xc078 (0x3aa7f), the four pairs its save
+	 * holds. A pair in the wrong slot does not load (DOS: "unable to
+	 * load 2 from 8x8d1"). */
+	if (g_gbs_dialect == ECL_GEN1_DOK) {
+		if (set < 0 || set > 3)
+			return;
+		g_gbs1_sets[set][0] = (short)blk;
+		g_gbs1_sets[set][1] = (short)set;
+		return;
+	}
 	if (set < 1 || set > 3)
 		return;
 	n = blk > 0 ? gbs1_walldef_sets(area > 0 && area < 10 ? area : 1, blk) : 1;
@@ -108781,15 +108795,30 @@ static void gbs1_walldef(const ecl_vm *vm, int set, int blk)
 /* LOAD_PIECES a, b, c in Champions and Death Knights (0x37; COAB ovr003
  * CMD_LoadFiles' other half): WALLDEF blocks for symbol sets 1, 2 and 3.
  * a = 127 loads set 1 from block 0; 255 empties a set; with area cells
- * 0x4be7 and 0x4be8 both set only sets 1 and 3 are touched. 127 for b or
- * c keeps the set (Death Knights' LOAD_PIECES n,127,127, one block that
- * fills all three; Champions' 15,16,127). */
+ * 0x4be7 and 0x4be8 both set only sets 1 and 3 are touched (Death
+ * Knights: slots 0 and 3). 127 for b or c keeps the set (Champions'
+ * 15,16,127; Death Knights' n,127,127 in every 3D area). */
 static void gbs1_load_pieces(const ecl_vm *vm, unsigned a, unsigned b, unsigned c)
 {
 	int i;
 
 	if (a == 0x7f) {
 		gbs1_walldef(vm, 1, 0);
+		return;
+	}
+	/* Death Knights (GAME.OVR 0x164c): with 0x4be7 and 0x4be8 set, as
+	 * every one of its 3D areas sets them, a goes to slot 0 and c to
+	 * slot 3, 255 emptying a slot and c = 127 emptying slot 3 too. */
+	if (g_gbs_dialect == ECL_GEN1_DOK
+	 && ecl_peek(vm, 0x4be7) != 0 && ecl_peek(vm, 0x4be8) != 0) {
+		if (a != 0xff)
+			gbs1_walldef(vm, 0, (int)a);
+		else
+			g_gbs1_sets[0][0] = g_gbs1_sets[0][1] = -1;
+		if (c != 0xff && c != 0x7f)
+			gbs1_walldef(vm, 3, (int)c);
+		else
+			g_gbs1_sets[3][0] = g_gbs1_sets[3][1] = -1;
 		return;
 	}
 	if (ecl_peek(vm, 0x4be7) != 0 && ecl_peek(vm, 0x4be8) != 0) {
@@ -108801,13 +108830,14 @@ static void gbs1_load_pieces(const ecl_vm *vm, unsigned a, unsigned b, unsigned 
 	}
 	for (i = 0; i < 3; i++) {
 		unsigned v = i == 0 ? a : i == 1 ? b : c;
+		int      k = g_gbs_dialect == ECL_GEN1_DOK ? i + 1 : i;
 
 		if (v == 0x7f)
 			continue;
 		if (v != 0xff)
 			gbs1_walldef(vm, i + 1, (int)v);
-		else
-			g_gbs1_sets[i][0] = g_gbs1_sets[i][1] = -1;
+		else            /* set i + 1: Death Knights' slot i + 1 */
+			g_gbs1_sets[k][0] = g_gbs1_sets[k][1] = -1;
 	}
 }
 
