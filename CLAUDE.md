@@ -486,7 +486,22 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   staged, priced by 0x7f6d in sixteenths of list price) and a temple when
   0x7ee2 is (COAB CMD_Combat; `GBS1_CELL_SHOP/PRICE/TEMPLE`). After the
   shop, the temple or the inn, `gbs_play_rebuild` restores the play screen
-  and the script's picture.
+  and the script's picture. That is Champions' shop; Death Knights opens
+  one with opcode 0x3c and a type 1..8 (GAME.OVR 0x30ef), as the Dark
+  Queen does: the stock lists are START.EXE's DS:0x08+t-1 (first),
+  DS:0x10+t-1 (count) and DS:0x17+i (the items, already the port's
+  numbers: GAME.OVR 0x1b063 loads ITEM0.DAX entry k at k + 1), read by
+  `gbx_dkk_shops` (reference gbdaxmon.py `dkk_shops`), priced by 0x7f6d
+  too. Checked on Kalaman's bazaar merchant (map 32 at 6,6, by day);
+  prices not yet against DOS. In their 3D WALK vmRun1 runs BEFORE the
+  step and before the wall test, on the square being left and facing the
+  way of the step, and 0x7ec9 = 255 cancels the step
+  (`gbs1_before_step`, COAB's 3D loop: locked gates, "SHUT FOR THE
+  NIGHT.", Kalaman's "CUT THROUGH?"); the Dark Queen's walk still runs
+  it after. Kalaman's descriptors are remapped by time of day (0x4bfd
+  from the hour 0x4bc9 in a GOSUB): the bazaar centre is its merchant by
+  day and "WAIT HERE?" at night. Open: stepping from Throtl's gate (save
+  G) to 7,14 shows "PRESS RETURN" over an empty text box.
   Scripts and maps
   are numbered separately in these games — Dark Queen has 47 scripts over 20
   maps.
