@@ -524,8 +524,10 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   somewhere on the way in), 0x4cf6/0x7ec0 (engine cells) and
   0x7ed2/0x7ed3 (Kalaman's preCampCheck, which DOS runs on camping and
   the port does not: camp checks and campInterrupted are not wired).
-  Open: arriving in Kalaman, and stepping from Throtl's gate (save G)
-  to 7,14, shows "PRESS RETURN" over an empty text box; DOS does not.
+  PRINTCLEAR confirms only script text (`g_gbs_text_up`), not a sprite
+  a DELAY left up, and text of blanks only (PRINTCLEAR " ", how the
+  scripts clear the box) just clears it: both had asked for Return over
+  an empty box (Kalaman's arrival, Throtl's 7,14) where DOS goes on.
   Scripts and maps
   are numbered separately in these games — Dark Queen has 47 scripts over 20
   maps.
