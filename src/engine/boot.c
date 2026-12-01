@@ -109363,7 +109363,10 @@ static int gbs_shop(ecl_vm *vm, short type)
 		if ((count = gbs_dax_shop(type, &stock)) == 0)
 			return 0;
 		jt73();         /* the script's picture stays, as Champions' does */
-		for (i = count; i >= 1; i--)
+		/* In list order: jt187 prepends, and DOS lists the stock last
+		 * item first too (Kalaman's merchant: Shield ... Long Sword),
+		 * as GAME.OVR 0x30ef adds each to the head of its pile. */
+		for (i = 1; i <= count; i++)
 			if (stock[i - 1] >= 1 && stock[i - 1] <= 254)
 				jt187((short)stock[i - 1], 1);
 		gbs_sell_pile(ecl_peek(vm, GBS1_CELL_PRICE));
