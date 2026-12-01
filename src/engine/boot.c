@@ -108272,6 +108272,10 @@ static int gbs_game_art(const char *name, const char *design_path)
  * on below it at the pen (DQK's scripts print, pause, print more), and a
  * CONTINUE with nothing new still waits for Return on it. */
 static char g_gbs_cont;
+/* Script text is in the box and nothing has confirmed it yet (gbs_draw
+ * without its confirm): what PRINTCLEAR reads before it clears. A sprite
+ * or picture alone is not, though it leaves g_gbs_shown set. */
+static char g_gbs_text_up;
 
 /* The text's colour. DQK's print (0x41f93) is FRUA's jt96 call with the
  * colour 3 while script cell 0x39 is set, else 7 (the scripts set it to
@@ -108320,10 +108324,20 @@ static void gbs_draw(int confirm)
 			g_gbs_shown = 1;
 		}
 		if (confirm)
-			g_gbs_cont = 0;
+			g_gbs_cont = g_gbs_text_up = 0;
 		return;
 	}
 	g_gbs_text[g_gbs_textlen] = 0;
+	if (strspn(g_gbs_text, " \n") == (size_t)g_gbs_textlen) {
+		/* only blanks: PRINTCLEAR " " is how the scripts clear the
+		 * box (Throtl's searchLocation ends PICTURE 255, PRINTCLEAR
+		 * " ", EXIT), and nothing is left to read or wait on */
+		if (!g_gbs_cont)
+			jt20();
+		g_gbs_textlen = 0;
+		g_gbs_cont = g_gbs_text_up = 0;
+		return;
+	}
 	if (!g_gbs_cont) {
 		port_event_tail_show();
 		jt20();
@@ -108372,6 +108386,7 @@ static void gbs_draw(int confirm)
 	g_a5_byte(-27981) = 0;
 	g_gbs_textlen = 0;
 	g_gbs_cont = 0;
+	g_gbs_text_up = (char)!confirm;
 	g_gbs_shown = 1;
 }
 
@@ -109915,7 +109930,16 @@ static int gbs_op(void *ctx, ecl_vm *vm, const ecl_insn *ins)
 	}
 	switch (ins->opcode) {
 	case ECL_OP_PRINTCLEAR:
-		gbs_show();                 /* what was there is read before it goes */
+		/* What was printed is read before it goes. With no text up,
+		 * nothing waits: Kalaman's arrival (SETUP_MONSTER, DELAY,
+		 * APPROACH, then PRINTCLEAR "CITY KNIGHTS GREET YOU.") went
+		 * on in DOS where the port, its DELAY having set g_gbs_cont
+		 * over the knight's sprite, asked for Return over an empty
+		 * box. */
+		if (g_gbs_textlen > 0 || g_gbs_text_up)
+			gbs_show();
+		else
+			g_gbs_cont = 0;
 		/* fall through */
 	case ECL_OP_PRINT:
 		if (ins->argc > 0)
@@ -112356,7 +112380,7 @@ static void gbs_after(void)
 	if (!g_gbs_shown)
 		return;
 	g_gbs_shown = 0;
-	g_gbs_cont = 0;                 /* the box is cleared below */
+	g_gbs_cont = g_gbs_text_up = 0; /* the box is cleared below */
 	g_gbs_pic = 0;                  /* the rebuild below takes it down */
 	g_gbs_sprite_up = 0;
 	jt399(&g_a5_byte(-22302), 2, 0);
