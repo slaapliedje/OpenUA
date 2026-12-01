@@ -111492,6 +111492,14 @@ static void gbs_dax_save(int slot)
 		cells[gbs1_cell_index(GBS1_CELL_CLOCK + 1)] = h[7];
 		cells[gbs1_cell_index(GBS1_CELL_CLOCK + 2)] = h[8];
 	}
+	/* Death Knights' save routine (GAME.OVR 0x144cc) puts the game
+	 * area into cell 0x7f12 first, the cell its loader takes the game
+	 * area back from (0x1412c) to find the 3D map: the overland leaves
+	 * 2..6 there on its way into a city, and a save with Kalaman's 2
+	 * stops DOS with "unable to load geo from load3dMap". The game area
+	 * changes only at a new game and a load, so it is the base save's. */
+	if (pty)
+		cells[gbs1_cell_index(0x7f12)] = base[0];
 	x = (short)(signed char)g_a5_byte(-12288);
 	y = (short)(signed char)g_a5_byte(-12287);
 	wl = gbs1_write(base, blen, cells, (unsigned char)x, (unsigned char)y,
@@ -112290,6 +112298,12 @@ static void gbs_run(int entry)
 			break;
 		/* NEWECL: the next script takes over from its initial entry, with
 		 * the same memory. */
+		/* Champions and Death Knights put the script being left
+		 * into 0x4bf2 before loading the next (Death Knights'
+		 * GAME.OVR 0x157d, Champions' 0x161d): its initial entry
+		 * tells a return to itself from an arrival by it. */
+		if (g_gbs_dialect != ECL_GEN2)
+			ecl_poke(&g_gbs_vm, GBS1_CELL_SCRIPT, g_gbs_script);
 		if (hops >= GBS_CHAINS
 		 || !gbs_script_load((short)g_gbs_vm.chain_block)
 		 || !ecl_enter(&g_gbs_vm, ECL_ENTRY_INIT)) {
@@ -112300,6 +112314,13 @@ static void gbs_run(int entry)
 	}
 	g_gbs_running = 0;
 	g_gbs_ov_fresh = (char)(hops > 0 && g_gbs_dialect != ECL_GEN2);
+	/* ... and their loop puts the running script there once a run is
+	 * over with no NEWECL pending (Death Knights' 0x3598, 0x372c,
+	 * 0x3799; Champions' 0x4510, 0x4697, 0x46f6), so a save holds the
+	 * script its loader loads: Kalaman's (32) never writes the cell
+	 * itself, and DOS's save made there holds 32. */
+	if (g_gbs_dialect != ECL_GEN2 && status != ECL_CHAIN && g_gbs_script != 0)
+		ecl_poke(&g_gbs_vm, GBS1_CELL_SCRIPT, g_gbs_script);
 	gbs_show();                     /* whatever the script left unshown */
 	if (status == ECL_FAULT)
 		dbg_log_num("gbs: script FAULT at offset ", (long)g_gbs_vm.fault_pc);
