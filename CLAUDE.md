@@ -492,16 +492,40 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   DS:0x10+t-1 (count) and DS:0x17+i (the items, already the port's
   numbers: GAME.OVR 0x1b063 loads ITEM0.DAX entry k at k + 1), read by
   `gbx_dkk_shops` (reference gbdaxmon.py `dkk_shops`), priced by 0x7f6d
-  too. Checked on Kalaman's bazaar merchant (map 32 at 6,6, by day);
-  prices not yet against DOS. In their 3D WALK vmRun1 runs BEFORE the
+  too, and staged in list order (DOS lists them last first, as FRUA's
+  pile does). Checked against DOS on Kalaman's bazaar merchant (map 32
+  at 6,6, by day): the same six items, order and prices. In their 3D WALK vmRun1 runs BEFORE the
   step and before the wall test, on the square being left and facing the
   way of the step, and 0x7ec9 = 255 cancels the step
   (`gbs1_before_step`, COAB's 3D loop: locked gates, "SHUT FOR THE
   NIGHT.", Kalaman's "CUT THROUGH?"); the Dark Queen's walk still runs
   it after. Kalaman's descriptors are remapped by time of day (0x4bfd
   from the hour 0x4bc9 in a GOSUB): the bazaar centre is its merchant by
-  day and "WAIT HERE?" at night. Open: stepping from Throtl's gate (save
-  G) to 7,14 shows "PRESS RETURN" over an empty text box.
+  day and "WAIT HERE?" at night. The clock cells 0x4bc7..0x4bc9
+  (minutes, tens, hours) are served from FRUA's h[6..8] (`gbs_var`);
+  as plain memory they kept the hour of the last load. A NEWECL into a
+  3D area runs the new script's vmRun1 then searchLocation after its
+  initial entry (COAB sub_29677), as onto the overland. Both games
+  write the script being left into 0x4bf2 at a NEWECL (Death Knights'
+  GAME.OVR 0x157d, Champions' 0x161d) and the running script after a
+  run with none pending (0x3598.. / 0x4510..): Kalaman (32) never
+  writes it, so a save held the overland's 17. Death Knights' save
+  routine puts the GAME AREA into 0x7f12 (0x144cc) and its loader reads
+  the area back from it to find the map (0x1412c); the scripts' own
+  0x7f12 values (2..6 from the overland) stop DOS with "unable to load
+  geo from load3dMap". Its wall table is FOUR SLOTS 0..3, (block, slot)
+  at DS:0xc078 (0x3aa7f), the file by block (1->1, 2->4, 3/4->2, 5/6->3,
+  7->5); LOAD_PIECES with 0x4be7/0x4be8 set (every 3D area) loads slot 0
+  and 3 (0x164c), so Kalaman saves (2, 0); (2, 1) stops DOS with
+  "unable to load 2 from 8x8d1". Checked: DOS loads the port's save made
+  on entering Kalaman from the overland (overland test save: script 17,
+  0x4be6 0, 0x4cf7 1, 0x4bc3/0x4bc4 = 24,1; Kalaman is (25,1)), and the
+  two saves differ only in 0x4c02/0x4c04/0x7f7a/0x7f7b (DOS zeroes them
+  somewhere on the way in), 0x4cf6/0x7ec0 (engine cells) and
+  0x7ed2/0x7ed3 (Kalaman's preCampCheck, which DOS runs on camping and
+  the port does not: camp checks and campInterrupted are not wired).
+  Open: arriving in Kalaman, and stepping from Throtl's gate (save G)
+  to 7,14, shows "PRESS RETURN" over an empty text box; DOS does not.
   Scripts and maps
   are numbered separately in these games — Dark Queen has 47 scripts over 20
   maps.
