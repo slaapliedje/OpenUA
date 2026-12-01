@@ -109774,6 +109774,22 @@ static int gbs_var(void *ctx, unsigned short addr, unsigned short *v, int write)
 			*v = g_gbs1_dir;
 			return 1;
 		}
+		/* the clock, cells 0x4bc7..0x4bc9: minutes, tens of
+		 * minutes and hours, FRUA's h[6..8] as the save carries them
+		 * (gbs_dax_save, gbs_dax_save_load). Kalaman's day and night
+		 * and the shops' "SHUT FOR THE NIGHT." read the hour here;
+		 * kept as plain memory they saw the hour of the last load. */
+		if (addr >= GBS1_CELL_CLOCK && addr < GBS1_CELL_CLOCK + 3) {
+			unsigned char *h = (unsigned char *)g_a5_28006;
+
+			if (h == NULL)
+				return 0;
+			if (write)
+				h[6 + addr - GBS1_CELL_CLOCK] = (unsigned char)*v;
+			else
+				*v = h[6 + addr - GBS1_CELL_CLOCK];
+			return 1;
+		}
 		return 0;
 	}
 	if (addr >= GBV_CELL_CLOCK && addr < GBV_CELL_CLOCK + GBV_CLOCK_N) {
