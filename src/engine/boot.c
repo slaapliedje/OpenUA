@@ -1429,6 +1429,8 @@ static short l720a(unsigned char *buf)
 static void gbs_area_load(short geo_num);
 static void gbs_arrive(void);
 static void gbs_step(void);
+static int gbs1_before_step(void);
+static char g_gbs1_prestep;
 static int  gbs_look(void);
 static int  gbs_overland(void);
 static int  gbs_bigpic_is_games(short id);
@@ -18452,12 +18454,15 @@ static void jt297(void *rec_v, short key, long cb)
 	 * 0x43a86); turns are not steps there and leave it */
 	if (key == 264 || key == 257 || key == 263 || key == 259 || key == 261)
 		g_gbs_edge = 0;
+	g_gbs1_prestep = 0;
 	switch (key) {
 	case 264:                                /* forward */
 		if (!fp3) {
 			if ((short)lvl[2] > 20) jt311(rec_v, key, cb); else jt1080();
 		} else if (fp4 && l05ca(cell, facing) > 1) {
 			jt1080();
+		} else if (snapped && !g_geo_editor_active && !gbs1_before_step()) {
+			/* Champions / Death Knights: vmRun1 held the party */
 		} else if (snapped && !g_geo_editor_active &&
 		           !play_forward_allowed()) {
 			jt1080();       /* play: jt955's wall rule (blocked) */
@@ -18489,6 +18494,8 @@ static void jt297(void *rec_v, short key, long cb)
 			l1908(rec_v, JT297_ROW, JT297_COL, (short)(facing + t), 0);
 			if (fp4 && l05ca(cell, (short)g_a5_byte(-12286)) > 1)
 				jt1080();
+			else if (snapped && !g_geo_editor_active && !gbs1_before_step())
+				;       /* vmRun1 held the party */
 			else if (snapped && !g_geo_editor_active &&
 			         !play_can_pass(JT297_COL, JT297_ROW,
 			                        (short)g_a5_byte(-12286)))
@@ -18511,6 +18518,8 @@ static void jt297(void *rec_v, short key, long cb)
 			l1908(rec_v, JT297_ROW, JT297_COL, (short)(facing + 4), 0);
 			if (fp4 && l05ca(cell, (short)g_a5_byte(-12286)) > 1)
 				jt1080();
+			else if (snapped && !g_geo_editor_active && !gbs1_before_step())
+				;       /* vmRun1 held the party */
 			else if (snapped && !g_geo_editor_active &&
 			         !play_can_pass(JT297_COL, JT297_ROW,
 			                        (short)g_a5_byte(-12286)))
@@ -112270,10 +112279,50 @@ static void gbs_step(void)
 		g_gbs_init_pending = 0;
 		gbs_run(ECL_ENTRY_INIT);
 	}
-	gbs_run(ECL_ENTRY_STEP);
+	if (!g_gbs1_prestep)            /* gbs1_before_step ran it already */
+		gbs_run(ECL_ENTRY_STEP);
+	g_gbs1_prestep = 0;
 	gbs_run(ECL_ENTRY_SEARCH);
 	gbs_after();
 	gbs1_note_square();
+}
+
+/* Champions' and Death Knights' 3D step, as COAB's 3D loop takes it: vmRun1
+ * runs when a step is asked for, on the square the party stands on and
+ * facing the way it will go (so 0xC04E is the wall slot ahead), BEFORE the
+ * step and before the wall test, and a script that sets 0x7ec9 to 255
+ * cancels it ("THE GATE IS LOCKED.", "SHUT FOR THE NIGHT.", Kalaman's
+ * stalls' "CUT THROUGH?"). Then the step, then searchLocation (gbs_step,
+ * which leaves vmRun1 out when this ran). 1: take the step; 0: the party
+ * stays (cancelled, or the script chained to another script or moved the
+ * party). The Dark Queen's walk still runs vmRun1 after the step. */
+static int gbs1_before_step(void)
+{
+	short x = (short)(signed char)g_a5_byte(-12288);
+	short y = (short)(signed char)g_a5_byte(-12287);
+	unsigned char f = (unsigned char)g_a5_byte(-12286);
+	short level = g_a5_word(-18878);
+	short script = g_gbs_script;
+	int   go;
+
+	g_gbs1_prestep = 0;
+	if (!g_gbs_active || !g_gbs_ready || g_gbs_dialect == ECL_GEN2
+	 || g_gbs_script == 0)
+		return 1;
+	if (g_gbs_init_pending) {
+		g_gbs_init_pending = 0;
+		gbs_run(ECL_ENTRY_INIT);
+	}
+	ecl_poke(&g_gbs_vm, GBS1_CELL_NOSTEP, 0);
+	gbs_run(ECL_ENTRY_STEP);
+	go = ecl_peek(&g_gbs_vm, GBS1_CELL_NOSTEP) < 255
+	  && g_gbs_script == script && g_a5_word(-18878) == level
+	  && (short)(signed char)g_a5_byte(-12288) == x
+	  && (short)(signed char)g_a5_byte(-12287) == y
+	  && (unsigned char)g_a5_byte(-12286) == f;
+	gbs_after();
+	g_gbs1_prestep = (char)go;
+	return go;
 }
 
 /* THE OVERLAND of Champions and Death Knights. A script that clears 0x4be6
