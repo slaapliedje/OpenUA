@@ -98,6 +98,11 @@ long gbv_write(const unsigned char *cells, unsigned char x, unsigned char y,
 #define GBS1_CELL_SHOP    0x7f6c  /* 1: the next COMBAT is a shop          */
 #define GBS1_CELL_PRICE   0x7f6d  /* its prices, sixteenths of list price  */
 #define GBS1_CELL_TEMPLE  0x7ee2  /* 1: the next COMBAT is a temple        */
+/* camping (COAB area2 rest_incounter_period 0x5a4 / _percentage 0x5a6;
+ * Death Knights' GAME.OVR 0x284f5): an encounter roll every so many
+ * five-minute rest ticks, and its chance in 100; preCampCheck sets them */
+#define GBS1_CELL_REST_PERIOD 0x7ed2
+#define GBS1_CELL_REST_CHANCE 0x7ed3
 /* The overland (Champions GAME.OVR 0x19b9a..0x1a46b): the party's square
  * on the 38 x 15 map (area1 0x186/0x188), set while 0x4be6 is 0; the menu
  * there runs while 0x4cf7 (area1 0x3ee) is set; 0x4bea reads the

@@ -1432,6 +1432,10 @@ static void gbs_step(void);
 static int gbs1_before_step(void);
 static char g_gbs1_prestep;
 static int  gbs_look(void);
+static void gbs_camp_before(void);
+static void gbs_camp_after(void);
+static int  gbs1_rest_roll(void);
+static char g_gbs_camp_hit;            /* the rest gbs1_rest_roll ended */
 static int  gbs_overland(void);
 static int  gbs_bigpic_is_games(short id);
 static short gbs_overland_turn(void);
@@ -5520,7 +5524,9 @@ static void jt948(void)
 				break;                  /* immediate area-leave */
 
 			if (res == 4) {                 /* L4c18 — ENCAMP */
+				gbs_camp_before();      /* PORT (ADR-0023) */
 				l473e(1);
+				gbs_camp_after();
 				/* Mac tail (L4c8e -> L4cda): res=-1, the fp-9
 				 * flag skips the jt955/jt935 refresh once
 				 * (l473e's own tail already re-rendered), then
@@ -80052,6 +80058,7 @@ static unsigned char jt915(short interactive)
 	signed char   done;
 	long          m;
 	short         i;
+	int           gb;
 
 	PROBE("jt915");
 	if ((unsigned char)g_a5_byte(-27989) == 3) {
@@ -80107,18 +80114,24 @@ static unsigned char jt915(short interactive)
 
 		if (g_a5_byte(-18486) != 0)
 			continue;
-		if (l0e3e((short)zone) != 0) {
+		/* PORT (ADR-0023): Champions' and Death Knights' areas roll
+		 * by their script's cells, and campInterrupted runs once the
+		 * camp has closed (gbs_camp_after), not the zone's event. */
+		gb = gbs1_rest_roll();
+		if (gb > 0 || (gb < 0 && l0e3e((short)zone) != 0)) {
 			jt20();
 			l0572_c19((short)0);
 			jt94((short)1, (short)19, (short)11, (short)0,
-			     ua_strs_at(0x58e4)
+			     gb > 0 ? "Your repose is suddenly interrupted!"
+			     : ua_strs_at(0x58e4)
 			     /* "The party's repose is interrupted!" */);
 			interrupted = 1;
 			jt92();
 			jt20();
-			l709e((short)((const unsigned char *)(uintptr_t)
-			      (g_a5_long(-12300)
-			       + (long)zone * 4))[48]);
+			if (gb < 0)
+				l709e((short)((const unsigned char *)(uintptr_t)
+				      (g_a5_long(-12300)
+				       + (long)zone * 4))[48]);
 			done = 1;
 		}
 	}
@@ -112780,6 +112793,58 @@ static unsigned char gbs_combat_backdrop(unsigned char lib_id)
  * back; FRUA's Look has already set h[25] bit 1 and moved the clock, and
  * the cell reads h[25] (gbs_var). A script area has no FRUA cell events,
  * so this stands in for l709e. */
+/* Camping in Champions' and Death Knights' areas (COAB ovr003 TryEncamp):
+ * the script's preCampCheck runs first, then the camp; a rest the area's
+ * roll interrupted ends the camp and runs campInterrupted (Kalaman: a
+ * fight, or "'GO TO AN INN!'"). The Dark Queen's camp is FRUA's. */
+static void gbs_camp_before(void)
+{
+	g_gbs_camp_hit = 0;
+	if (!g_gbs_active || g_gbs_dialect == ECL_GEN2)
+		return;
+	gbs_run(ECL_ENTRY_PRECAMP);
+	gbs_after();
+}
+
+static void gbs_camp_after(void)
+{
+	if (!g_gbs_camp_hit)
+		return;
+	g_gbs_camp_hit = 0;
+	if (!g_gbs_active || g_gbs_dialect == ECL_GEN2)
+		return;
+	gbs_run(ECL_ENTRY_CAMPINT);
+	gbs_after();
+}
+
+/* The rest's encounter roll in those areas, once a five-minute tick, in
+ * place of FRUA's zone roll (l0e3e): Death Knights' GAME.OVR 0x284f5,
+ * COAB ovr021 resting. While the period cell 0x7ed2 (area2 0x5a4) is
+ * above 0 a counter counts ticks; on reaching it the counter restarts and
+ * d100 <= the chance cell 0x7ed3 (0x5a6) interrupts. The counter is the
+ * game's own (DS:0x8c58), kept across rests. 1 interrupted, 0 not, -1 not
+ * such an area (FRUA's roll). */
+static unsigned short g_gbs1_rest_count;
+
+static int gbs1_rest_roll(void)
+{
+	unsigned period;
+
+	if (!g_gbs_active || g_gbs_dialect == ECL_GEN2)
+		return -1;
+	period = ecl_peek(&g_gbs_vm, GBS1_CELL_REST_PERIOD) & 0xff;
+	if (period == 0)
+		return 0;
+	if (++g_gbs1_rest_count < period)
+		return 0;
+	g_gbs1_rest_count = 0;
+	if (jt870((short)1, (short)100)
+	    > (short)(ecl_peek(&g_gbs_vm, GBS1_CELL_REST_CHANCE) & 0xff))
+		return 0;
+	g_gbs_camp_hit = 1;
+	return 1;
+}
+
 static int gbs_look(void)
 {
 	unsigned char *h;
