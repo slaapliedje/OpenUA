@@ -111536,6 +111536,11 @@ static void gbs_dax_save(int slot)
 		}
 	}
 
+	if (pty) {
+		unsigned short sv = (unsigned short)(ecl_peek(&g_gbs_vm, GBS1_CELL_SAVES) + 1);
+
+		ecl_poke(&g_gbs_vm, GBS1_CELL_SAVES, sv >= 10 ? 0 : sv);
+	}
 	for (b = 0; b < 3; b++)
 		for (a = blocks[b][0]; a < blocks[b][0] + blocks[b][1]; a++)
 			cells[ci++] = ecl_peek(&g_gbs_vm, (unsigned short)a);

@@ -103,6 +103,10 @@ long gbv_write(const unsigned char *cells, unsigned char x, unsigned char y,
  * five-minute rest ticks, and its chance in 100; preCampCheck sets them */
 #define GBS1_CELL_REST_PERIOD 0x7ed2
 #define GBS1_CELL_REST_CHANCE 0x7ed3
+/* Death Knights counts the party's saves here, 0..9 (GAME.OVR 0x117a5,
+ * the camp menu's Save): the tenth asks the manual's word (0xe8cf, "what
+ * is word #"), which the port never does, and starts the count again */
+#define GBS1_CELL_SAVES 0x4cf6
 /* The overland (Champions GAME.OVR 0x19b9a..0x1a46b): the party's square
  * on the 38 x 15 map (area1 0x186/0x188), set while 0x4be6 is 0; the menu
  * there runs while 0x4cf7 (area1 0x3ee) is set; 0x4bea reads the
