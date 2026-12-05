@@ -536,9 +536,11 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   never on what a DELAY or a menu drew, a sprite, or an empty box
   (Kalaman's arrival, the Dark Queen's narrated scenes: text, DELAY x4,
   the next line), and text of blanks only (PRINTCLEAR " ", how the
-  scripts clear the box; Throtl's 7,14) just clears it. The Dark Queen
-  runs script 7 (an opening) in place of 4 when DS:0xae59 is set
-  (0x32e2c); the port never does.
+  scripts clear the box; Throtl's 7,14) just clears it. The Dark Queen's
+  script 7 is its DEMO: the title menu's "Play Demo Quit" (DQK.EXE
+  0x31ccd, string 0x688f4) sets DS:0xae59 for Demo, and a new game then
+  runs 7 in place of 4 (0x32e2c); the port has no demo and never runs
+  it (30 of the 36 narrated text-DELAY-PRINTCLEAR sites are there).
   Scripts and maps
   are numbered separately in these games — Dark Queen has 47 scripts over 20
   maps.
