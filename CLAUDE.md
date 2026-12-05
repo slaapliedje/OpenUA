@@ -520,7 +520,10 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   "unable to load 2 from 8x8d1". Checked: DOS loads the port's save made
   on entering Kalaman from the overland (overland test save: script 17,
   0x4be6 0, 0x4cf7 1, 0x4bc3/0x4bc4 = 24,1; Kalaman is (25,1)), and the
-  two saves differ only in 0x4cf6/0x7ec0 (engine cells). A script load
+  two saves differ only in 0x7ec0 (no script uses it; DOS's F
+  alone has it set). 0x4cf6 counts the saves, 0..9 (GAME.OVR 0x117a5:
+  the tenth asks the manual's word, which the port skips;
+  `GBS1_CELL_SAVES`). A script load
   clears 0x7ed2/0x7ed3 and, unless it restores a saved game, the
   scratch cells 0x4c00..0x4c1f and 0x7f79..0x7f82 (Death Knights'
   GAME.OVR 0x6d69, Champions' 0x8d2e, COAB vm_init_ecl;
