@@ -110245,8 +110245,10 @@ static int gbs_op(void *ctx, ecl_vm *vm, const ecl_insn *ins)
 	}
 }
 
-/* Load script `id` (ECLnnn.DAT) into the machine. Script memory is kept. */
-static int gbs_script_load(short id)
+/* Load script `id` (ECLnnn.DAT) into the machine. Script memory is kept,
+ * but for what Champions' and Death Knights' script load clears (below);
+ * `fresh` is 0 when the load restores a saved game. */
+static int gbs_script_load(short id, int fresh)
 {
 	char  name[24];
 	short n;
@@ -110292,8 +110294,24 @@ static int gbs_script_load(short id)
 	 * dungeon (COAB ovr008 vm_init_ecl, area cell 0x4be6 = 1, after a
 	 * NEWECL and after a saved game loads); a script in a town or on the
 	 * overland clears it again. LOAD_FILES reads it. */
-	if (g_gbs_dialect != ECL_GEN2)
+	if (g_gbs_dialect != ECL_GEN2) {
+		unsigned short c;
+
 		ecl_poke(&g_gbs_vm, GBS1_CELL_DUNGEON, 1);
+		/* Their script load (Death Knights' GAME.OVR 0x6d69, Champions'
+		 * 0x8d2e; COAB vm_init_ecl) also clears the camp's rest roll,
+		 * and, unless a saved game is being restored, the scripts'
+		 * scratch cells 0x4c00..0x4c1f and 0x7f79..0x7f82 (COAB
+		 * RestField200Values / RestField6F2Values). */
+		ecl_poke(&g_gbs_vm, GBS1_CELL_REST_PERIOD, 0);
+		ecl_poke(&g_gbs_vm, GBS1_CELL_REST_CHANCE, 0);
+		if (fresh) {
+			for (c = 0x4c00; c <= 0x4c1f; c++)
+				ecl_poke(&g_gbs_vm, c, 0);
+			for (c = 0x7f79; c <= 0x7f82; c++)
+				ecl_poke(&g_gbs_vm, c, 0);
+		}
+	}
 	dbg_log_num("gbs: script ", (long)id);
 	return 1;
 }
@@ -111594,7 +111612,7 @@ static void gbs_state_load(int slot)
 	if (l00e0_load(fn, (void *)gbs_state_read) == 0 || !g_gbs_state_ok)
 		return;                     /* no file: the script starts over */
 	script = g_gbs_script;
-	if (script != 0 && gbs_script_load(script)) {
+	if (script != 0 && gbs_script_load(script, 0)) {
 		g_gbs_init_pending = 0;     /* it was already running when saved */
 		g_gbs_resume = (unsigned char)script;
 	}
@@ -111895,7 +111913,7 @@ static void gbs_area_load(short geo_num)
 		 * once more when the player leaves the hall for the map, and that
 		 * must not start the area's script over on top of what the save
 		 * restored. */
-		g_gbs_init_pending = (char)(gbs_script_load((short)g_gbs_resume)
+		g_gbs_init_pending = (char)(gbs_script_load((short)g_gbs_resume, 0)
 		                            && g_gbs_resume_init);
 		return;
 	}
@@ -111904,7 +111922,7 @@ static void gbs_area_load(short geo_num)
 	 * how the script a game starts a new game with (Dark Queen's is number
 	 * 4, GBS_DQK_NEW_GAME_SCRIPT) gets to run first. */
 	g_gbs_init_pending = (char)gbs_script_load(
-	    (short)(g_gbs_desc[7] ? g_gbs_desc[7] : g_gbs_map));
+	    (short)(g_gbs_desc[7] ? g_gbs_desc[7] : g_gbs_map), 1);
 }
 
 static short gbs_slot_of(unsigned char map)
@@ -112057,7 +112075,7 @@ static int gbs_qsv_load(int slot)
 			if (s.cells[c - 1] != 0
 			 || ecl_peek(&g_gbs_vm, (unsigned short)c) != 0)
 				ecl_poke(&g_gbs_vm, (unsigned short)c, s.cells[c - 1]);
-		if (s.map != 0 && gbs_script_load((short)s.script)) {
+		if (s.map != 0 && gbs_script_load((short)s.script, 0)) {
 			g_gbs_init_pending = 0;     /* it was already running when saved */
 			g_gbs_resume = s.script;
 		}
@@ -112206,7 +112224,7 @@ static int gbs_dax_save_load(int slot)
 				if (v != 0 || ecl_peek(&g_gbs_vm, (unsigned short)c) != 0)
 					ecl_poke(&g_gbs_vm, (unsigned short)c, (unsigned short)v);
 			}
-		if (gbs_script_load((short)script)) {
+		if (gbs_script_load((short)script, 0)) {
 			g_gbs_init_pending = 1;     /* COAB runs it again on a load */
 			g_gbs_resume = (unsigned char)script;
 			g_gbs_resume_init = 1;
@@ -112342,7 +112360,7 @@ static void gbs_run(int entry)
 		if (g_gbs_dialect != ECL_GEN2)
 			ecl_poke(&g_gbs_vm, GBS1_CELL_SCRIPT, g_gbs_script);
 		if (hops >= GBS_CHAINS
-		 || !gbs_script_load((short)g_gbs_vm.chain_block)
+		 || !gbs_script_load((short)g_gbs_vm.chain_block, 1)
 		 || !ecl_enter(&g_gbs_vm, ECL_ENTRY_INIT)) {
 			dbg_log_num("gbs: NEWECL could not be followed -> ",
 			            (long)g_gbs_vm.chain_block);
