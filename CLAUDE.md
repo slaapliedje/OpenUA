@@ -530,10 +530,15 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   l0e3e there (`gbs1_rest_roll`, Death Knights' GAME.OVR 0x284f5): a
   counter of five-minute ticks while 0x7ed2 (the period) is above 0,
   then d100 <= 0x7ed3. Checked: Kalaman by day, "'GO TO AN INN!'".
-  PRINTCLEAR confirms only script text (`g_gbs_text_up`), not a sprite
-  a DELAY left up, and text of blanks only (PRINTCLEAR " ", how the
-  scripts clear the box) just clears it: both had asked for Return over
-  an empty box (Kalaman's arrival, Throtl's 7,14) where DOS goes on.
+  The games' PRINTCLEAR never waits (DQK.EXE 0x41f93, COAB CMD_Print)
+  and DELAY is only a timed pause (DQK 0x32746): the port, holding text
+  until the next pause, waits at PRINTCLEAR only on text not drawn yet,
+  never on what a DELAY or a menu drew, a sprite, or an empty box
+  (Kalaman's arrival, the Dark Queen's narrated scenes: text, DELAY x4,
+  the next line), and text of blanks only (PRINTCLEAR " ", how the
+  scripts clear the box; Throtl's 7,14) just clears it. The Dark Queen
+  runs script 7 (an opening) in place of 4 when DS:0xae59 is set
+  (0x32e2c); the port never does.
   Scripts and maps
   are numbered separately in these games — Dark Queen has 47 scripts over 20
   maps.
