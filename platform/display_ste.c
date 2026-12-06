@@ -1319,6 +1319,7 @@ static void st_repalette(void)
  * moving slot, which skips the force-full — the single largest item in a
  * re-band. */
 #define ST_PCACHE 8
+#define ST_PC_NEWMAX 4   /* new indices a pinned group takes as inks */
 struct st_pcent {
 	unsigned long  hash;                     /* of the 768-byte CLUT         */
 	unsigned char  clut[768];                /* verified, never trusted raw  */
@@ -1581,6 +1582,7 @@ static void st_reband(void)
 	short g, i, first;
 	short old_ngrp = s_ngrp;
 	short pc;                                /* cache entry, or -1 on a miss */
+	short pc_stale = 0;                      /* a group re-cut despite a hit */
 
 #ifdef FRUA_PLANAR
 	st_dt_epoch_reset();                     /* slots renumber: draw-time epoch */
@@ -1706,7 +1708,25 @@ static void st_reband(void)
 		sp_rb_used += Supexec(st_prof_hz200) - tu;
 		}
 #endif
+		/* ★ A PIN IS FOR A FEW NEW INKS, NOT A NEW PICTURE. The entry is
+		 * keyed on the CLUT, not the pixels, so it can come from a frame
+		 * whose viewport held something else entirely: Champions' own 3D
+		 * view (sixteen EGA colours at CLUT 32..47) found the cut made
+		 * while the viewport was empty and drew its cyan, green and brown
+		 * walls as the nearest of that cut's greys. More than a few indices
+		 * the cached cut never saw, and this group is cut afresh (and the
+		 * result stored, ahead of the stale entry). */
 		if (pc >= 0) {
+			const struct st_pcent *e = &s_pcache[pc];
+			short nnew = 0;
+
+			for (i = 0; i < 256; i++)
+				if (s_gused[g][i] && !e->gused[g][i])
+					nnew++;
+			if (nnew > ST_PC_NEWMAX)
+				pc_stale = 1;
+		}
+		if (pc >= 0 && !pc_stale) {
 			/* PIN: reuse the palette this CLUT was cut with. Indices the
 			 * cached cut never saw would otherwise keep quant_banded's
 			 * fallback for an ABSENT colour, which is the coarse 4x8x4
@@ -1750,7 +1770,7 @@ static void st_reband(void)
 	 * reproduces a state this backend has already shipped. Only on a miss: a
 	 * hit has just been promoted to MRU and re-storing it would rewrite the
 	 * entry with a copy of itself. */
-	if (pc < 0 && st_pal_cache)
+	if ((pc < 0 || pc_stale) && st_pal_cache)
 		st_pc_store();
 #ifdef FRUA_STPROF
 	if (pc >= 0) sp_pc_hit++; else sp_pc_miss++;
