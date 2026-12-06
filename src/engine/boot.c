@@ -108936,21 +108936,23 @@ static void gbs1_load_pieces(const ecl_vm *vm, unsigned a, unsigned b, unsigned 
 	}
 }
 
-/* CHAMPIONS' 3D VIEW, drawn as the game draws it (gbview.c, reference
- * tools/gbdaxwall.py): the tiles of 8X8D<area>.DAX laid in per WALLDEF,
- * not FRUA's wall pictures, so a wall slot looks as the game drew it
- * (Throtl's gate at 7,15, slot 1 with the door flag, is an open archway;
- * FRUA's stock set drew a wall there). The art follows LOAD_PIECES
- * (g_gbs1_sets) and the game area (cell 0x7f12), loaded again when
- * either changes. Death Knights has no WALLDEF files and keeps FRUA's
- * walls for now. */
+/* CHAMPIONS' AND DEATH KNIGHTS' 3D VIEW, drawn as the games draw it
+ * (gbview.c, reference tools/gbdaxwall.py): the tiles of 8X8D<n>.DAX laid
+ * in per WALLDEF, not FRUA's wall pictures, so a wall slot looks as the
+ * game drew it (Throtl's gate at 7,15, slot 1 with the door flag, is an
+ * open archway; FRUA's stock set drew a wall there). The art follows
+ * LOAD_PIECES (g_gbs1_sets) and the game area (cell 0x7f12), loaded again
+ * when either changes. Champions' files are the area's; Death Knights'
+ * are its slot 0 block's (GAME.OVR 0x3d74e), one block of three sets and
+ * 256 tiles, with SKYGRND.DAX for the backdrop. */
 static long gbs_dax_file_block(const char *name, int id, unsigned char *out, long max);
 static gbv1_art *g_gbv1;                      /* NewPtr'd on first use */
 static short     g_gbv1_key[7] = { -2 };      /* what g_gbv1 was loaded for */
 
 static int gbs1_view_on(void)
 {
-	return g_gbs_active && g_gbs_dialect == ECL_GEN1
+	return g_gbs_active
+	    && (g_gbs_dialect == ECL_GEN1 || g_gbs_dialect == ECL_GEN1_DOK)
 	    && ecl_peek(&g_gbs_vm, GBS1_CELL_DUNGEON) != 0;
 }
 
@@ -108970,9 +108972,39 @@ static unsigned gbs1_view_wall(void *ctx, int x, int y, int d)
 	return (unsigned)jt285((short)(w * y + x), (short)d);
 }
 
+/* Death Knights' slot 0: WALLDEF and 8X8D from the file its block names
+ * (Load8x8D, GAME.OVR 0x3d74e: 1->1, 2->4, 3/4->2, 5/6->3, 7->5, else the
+ * area), and SKYGRND 1 and 2 (0x1b7xx: the night sky, the ground). */
+static void gbs1_view_load_dkk(unsigned char *blk, long max, int area)
+{
+	static const unsigned char file[8] = { 0, 1, 4, 2, 2, 3, 3, 5 };
+	char name[16];
+	int  id = g_gbs1_sets[0][0], f, i;
+	long n;
+
+	if (id < 0 || g_gbs1_sets[0][1] != 0)
+		return;
+	f = id >= 1 && id <= 7 ? file[id] : area;
+	jt394(name, "WALLDEF%d.DAX", f);
+	n = gbs_dax_file_block(name, id, blk, max);
+	if (n <= 0 || gbv1_walldef_dkk(g_gbv1, blk, n) < 0) {
+		dbg_log_num("gbs: no WALLDEF block for the view, ", (long)id);
+		return;
+	}
+	jt394(name, "8X8D%d.DAX", f);
+	n = gbs_dax_file_block(name, id, blk, max);
+	if (n <= 0 || gbv1_symbols(g_gbv1, 0, blk, n) < 0)
+		dbg_log_num("gbs: no 8X8D block for the view, ", (long)id);
+	for (i = 1; i <= 2; i++) {
+		n = gbs_dax_file_block("SKYGRND.DAX", i, blk, max);
+		if (n > 0)
+			gbv1_picture(blk, n, &g_gbv1->sky[i]);
+	}
+}
+
 static void gbs1_view_load(void)
 {
-	static unsigned char blk[4096];
+	static unsigned char blk[17 + 256 * 32 + 64];   /* a 256-tile block */
 	char  name[16];
 	int   area = ecl_peek(&g_gbs_vm, 0x7f12), i, b;
 	short key[7];
@@ -108993,6 +109025,10 @@ static void gbs1_view_load(void)
 		return;
 	memset(g_gbv1, 0, sizeof *g_gbv1);
 	memcpy(g_gbv1_key, key, sizeof key);
+	if (g_gbs_dialect == ECL_GEN1_DOK) {
+		gbs1_view_load_dkk(blk, (long)sizeof blk, area);
+		return;
+	}
 
 	/* the shared tiles (1..0x2D, block 203) and the area map's (202):
 	 * Champions keeps them in 8X8D1 */
@@ -109059,7 +109095,12 @@ static int gbs1_view_draw(unsigned char *out)
 	if (x >= 0 && x < g_gbs_w && y >= 0 && y < g_gbs_h)
 		desc = g_gbs_desc[GBS_HDR + (long)y * g_gbs_w + x];
 	outdoor = desc < 0x80;              /* COAB ovr029: the roof byte */
-	sky = gbv1_sky_colour(ecl_peek(&g_gbs_vm, outdoor ? 0x4bfd : 0x4bfe));
+	/* Champions' outdoor sky is 0x4bfd (COAB), Death Knights' 0x4bfe
+	 * (GAME.OVR 0x39031: 0x4bfd above 0x7f) */
+	if (g_gbs_dialect == ECL_GEN1_DOK)
+		sky = gbv1_sky_colour(ecl_peek(&g_gbs_vm, outdoor ? 0x4bfe : 0x4bfd));
+	else
+		sky = gbv1_sky_colour(ecl_peek(&g_gbs_vm, outdoor ? 0x4bfd : 0x4bfe));
 	gbv1_draw(g_gbv1, gbs1_view_wall, (void *)lvl, x, y, d, sky, outdoor,
 	          h != NULL ? h[8] : 12, out);
 	return 1;
