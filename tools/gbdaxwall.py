@@ -44,6 +44,30 @@ Gbl.cs symbol_set_fix. Checked against DOS Champions in Throtl.
     python3 tools/gbdaxwall.py COKRAW.DSN --geo 1 --map 32 --walldef 1 \
         --at 7,15,N -o view.png [--scale 3]
 
+DEATH KNIGHTS (a design holding DKK.CFG) lays its tiles out otherwise
+(GAME.OVR, read for this; the drawing itself, 0x39c31, is the same):
+
+    8X8D<f>.DAX    a wall block holds 256 tiles (header items 0xff), tile
+                   id n is frame n: every id 1..255 comes from symbol set
+                   0 (Put8x8Symbol 0x3d912: the first set whose limit,
+                   DS:0x4404 = 255,115,185,255,300, is >= the id, less
+                   DS:0x43fa = 0,46,116,186,256), ids 256..300 from set 4.
+    WALLDEF<f>.DAX a block is THREE sets (2340 bytes), all 15 wall slots,
+                   ids as stored (LoadWalldef 0x3a8xx computes the shift
+                   and never uses it).
+    the file       by block, not area (Load8x8D 0x3d74e): 1->1, 2->4,
+                   3/4->2, 5/6->3, 7->5, else the area.
+
+LOAD_PIECES' first operand loads set 0 (LOAD_PIECES 0x164c); its third
+loads set 3, whose tiles no wall id can reach. The backdrop (0x39b01):
+sky rows 0..43, rows 44..45 in DS:0xc070 (0 under EGA, the mode the
+DOS runs use, DKK.CFG 'E'), ground 8 (EGA; VGA takes it from cells
+0xc059/0xc05f), the sky colour DS:0x696[cell 0x4bfe] when the
+descriptor is below 0x80 and [0x4bfd] above (the reverse of Champions),
+and below 0x80 SKYGRND.DAX block 2 (88 x 88) over all of it, then from
+hour 14 block 1 (88 x 44, the night sky), both unmasked (the draw's
+fourth argument, 0x39bf1, is 0; DOS shows block 1's colour 13).
+
 The game data is the user's own; nothing here ships any.
 """
 import argparse
@@ -66,6 +90,7 @@ ROW = dict(A=4, B=3, C=3, D=3, E=1, F=1, G=1, H=0, I=0, J=4)
 DX = (0, 1, 1, 1, 0, -1, -1, -1)
 DY = (-1, -1, 0, 1, 1, 1, 0, -1)
 TRANSPARENT = 13
+DKK_FILE = {1: 1, 2: 4, 3: 2, 4: 2, 5: 3, 6: 3, 7: 5}   # Load8x8D 0x3d74e
 
 
 class WallError(ValueError):
@@ -77,6 +102,8 @@ def tiles(block):
     h, w8, _x, _y = struct.unpack_from("<HHHH", block, 0)
     n = block[8]
     size = h * w8 * 4
+    if n == 0xff and len(block) == 17 + 256 * size:
+        n = 256                       # Death Knights' wall blocks
     if h != 8 or w8 != 1 or len(block) != 17 + n * size:
         raise WallError("not an 8x8 tile block (%dx%d, %d items, %d bytes)"
                         % (8 * w8, h, n, len(block)))
@@ -93,10 +120,15 @@ class WallSets:
     """The three wall sets (and the shared tile sets 0 and 4) as
     LOAD_PIECES leaves them."""
 
+    dkk = False                                 # Death Knights' layout
+
     def __init__(self, folder, area):
         self.folder, self.area = folder, area
         self.defs = [None, None, None]          # [5][156] tile ids per set
         self.sym = [None] * 5                   # tile lists per symbol set
+        self.dkk = os.path.exists(os.path.join(folder, "DKK.CFG"))
+        if self.dkk:
+            return
         shared = self._dax("8X8D%d.DAX" % area) or {}
         if 203 not in shared:                   # Champions keeps them in 1
             shared = self._dax("8X8D1.DAX") or {}
@@ -113,8 +145,28 @@ class WallSets:
                     return ecl.dax_blocks(f.read())
         return None
 
+    def load_dkk(self, block_id):
+        """Death Knights' LoadWalldef(0, block_id): three sets, ids as
+        they are, and the block's 256 tiles as symbol set 0."""
+        f = DKK_FILE.get(block_id, self.area)
+        defs = (self._dax("WALLDEF%d.DAX" % f) or {}).get(block_id)
+        if not defs or len(defs) % 780 or len(defs) // 780 > 3:
+            raise WallError("no WALLDEF%d block %d" % (f, block_id))
+        for b in range(len(defs) // 780):
+            raw = defs[b * 780:(b + 1) * 780]
+            self.defs[b] = [list(raw[t * 156:(t + 1) * 156])
+                            for t in range(5)]
+        dax = self._dax("8X8D%d.DAX" % f) or {}
+        if block_id not in dax:
+            raise WallError("no 8X8D%d block %d" % (f, block_id))
+        self.sym[0] = tiles(dax[block_id])
+
     def load(self, symbol_set, block_id):
         """LoadWalldef(symbol_set, block_id), ovr031.cs."""
+        if self.dkk:
+            if symbol_set == 1:                 # LOAD_PIECES' first operand
+                self.load_dkk(block_id)
+            return
         if not 1 <= symbol_set <= 3:
             return
         defs = (self._dax("WALLDEF%d.DAX" % self.area) or {}).get(block_id)
@@ -149,9 +201,9 @@ class View:
         self.px = [[sky] * 88 for _ in range(44)] + [[0] * 88 for _ in range(2)] \
             + [[ground] * 88 for _ in range(42)]
 
-    def overlay(self, block, row, col):
+    def overlay(self, block, row, col, clear=TRANSPARENT):
         """OverlayBounded(block, row, col): a masked DAX picture at grid
-        (row, col) of the 3D window, colour 13 transparent."""
+        (row, col) of the 3D window, colour 13 (or `clear`) transparent."""
         h, w8 = struct.unpack_from("<HHHH", block, 0)[:2]
         px = []
         for b in block[17:17 + h * w8 * 4]:
@@ -160,7 +212,7 @@ class View:
         for yy in range(h):
             for xx in range(w):
                 y, x, c = row * 8 + yy, col * 8 + xx, px[yy * w + xx]
-                if c != TRANSPARENT and 0 <= y < 88 and 0 <= x < 88:
+                if c != clear and 0 <= y < 88 and 0 <= x < 88:
                     self.px[y][x] = c
 
     def backdrop(self, sky_blocks, d, outdoor, hour):
@@ -169,6 +221,12 @@ class View:
         ground (252). Grid rows/cols here are the 3D window's (COAB's
         less 2)."""
         if sky_blocks is None:
+            return
+        if self.sets.dkk:                       # 0x39b01
+            if outdoor and 2 in sky_blocks:
+                self.overlay(sky_blocks[2], 0, 0, clear=None)
+                if hour >= 14 and 1 in sky_blocks:
+                    self.overlay(sky_blocks[1], 0, 0, clear=None)
             return
         if outdoor and self.sky == 11:
             sun = sky_blocks.get(251)
@@ -198,11 +256,19 @@ class View:
         set is the id's range (one wall type mixes the sets' tiles)."""
         if not (0 <= row <= 10 and 0 <= col <= 10) or sym_id <= 0:
             return
+        if self.sets.dkk:                       # 0x3d912
+            ss, local = (0, sym_id) if sym_id <= 255 else (4, sym_id - 256)
+            ts = self.sets.sym[ss]
+            if ts is not None and local < len(ts):
+                self.blit(ts[local], row, col)
+            return
         ss = sum(1 for f in SET_FIX[1:] if sym_id >= f)
         ts, local = self.sets.sym[ss], sym_id - SET_FIX[ss]
         if ts is None or local >= len(ts):
             return
-        t = ts[local]
+        self.blit(ts[local], row, col)
+
+    def blit(self, t, row, col):
         for yy in range(8):
             for xx in range(8):
                 c = t[yy * 8 + xx]
@@ -320,7 +386,7 @@ def main(argv):
         if b != 255 and sets.defs[i] is None:
             sets.load(i + 1, b)
     xs, ys, fs = a.at.split(",")
-    sky = sets._dax("SKY.DAX")
+    sky = sets._dax("SKYGRND.DAX" if sets.dkk else "SKY.DAX")
     px = View(gmap, sets, sky=a.sky).draw(int(xs), int(ys),
                                           "NESW".index(fs.upper()) * 2,
                                           sky, a.hour)

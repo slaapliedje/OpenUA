@@ -1,5 +1,5 @@
 /*
- * gbview.c — Champions of Krynn's 3D view as the game draws it. See
+ * gbview.c — Champions' and Death Knights' 3D view as the games draw it. See
  * gbview.h; tools/gbdaxwall.py is the reference, COAB (ovr031.cs
  * Draw3dWorld, ovr038.cs Put8x8Symbol, GeoBlock.cs WallDefs) the source.
  */
@@ -38,6 +38,8 @@ int gbv1_tiles(const unsigned char *blk, long len, unsigned char *out, int max)
 	if (len < 17 || u16(blk) != 8 || u16(blk + 2) != 1)
 		return -1;
 	n = blk[8];
+	if (n == 0xff && len == 17 + 32L * 256)
+		n = 256;                        /* Death Knights' wall blocks */
 	if (len != 17 + 32L * n || n > max)
 		return -1;
 	for (i = 0; i < n * 32; i++) {
@@ -67,10 +69,8 @@ int gbv1_picture(const unsigned char *blk, long len, gbv1_pic *p)
 	 || len < 17 + n)
 		return -1;
 	for (i = 0; i < n; i++) {
-		unsigned b = blk[17 + i], hi = b >> 4, lo = b & 15;
-
-		p->px[2 * i] = (unsigned char)(hi == 13 ? GBV1_CLEAR : hi);
-		p->px[2 * i + 1] = (unsigned char)(lo == 13 ? GBV1_CLEAR : lo);
+		p->px[2 * i] = (unsigned char)(blk[17 + i] >> 4);
+		p->px[2 * i + 1] = (unsigned char)(blk[17 + i] & 15);
 	}
 	p->h = (short)h;
 	p->w = (short)(8 * w8);
@@ -101,6 +101,23 @@ int gbv1_walldef(gbv1_art *a, int set, const unsigned char *defs, long len)
 	return count;
 }
 
+int gbv1_walldef_dkk(gbv1_art *a, const unsigned char *defs, long len)
+{
+	int count, b, t, i;
+
+	if (len <= 0 || len % 780 || len / 780 > 3)
+		return -1;
+	count = (int)(len / 780);
+	for (b = 0; b < count; b++) {
+		for (t = 0; t < 5; t++)
+			for (i = 0; i < 156; i++)
+				a->def[b][t][i] = defs[b * 780L + t * 156 + i];
+		a->have[b] = 1;
+	}
+	a->dkk = 1;
+	return count;
+}
+
 int gbv1_symbols(gbv1_art *a, int s, const unsigned char *blk, long len)
 {
 	int n;
@@ -108,7 +125,7 @@ int gbv1_symbols(gbv1_art *a, int s, const unsigned char *blk, long len)
 	if (s < 0 || s > 4)
 		return -1;
 	n = gbv1_tiles(blk, len, a->tile[s], GBV1_TILES);
-	a->ntile[s] = (unsigned char)(n < 0 ? 0 : n);
+	a->ntile[s] = (unsigned short)(n < 0 ? 0 : n);
 	return n < 0 ? -1 : 0;
 }
 
@@ -127,11 +144,17 @@ static void put(view *v, unsigned id, int row, int col)
 
 	if (row < 0 || row > 10 || col < 0 || col > 10 || id == 0)
 		return;
-	while (ss < 4 && id >= k_fix[ss + 1])
-		ss++;
-	if (id - k_fix[ss] >= v->a->ntile[ss])
+	if (v->a->dkk) {                    /* GAME.OVR 0x3d912 */
+		ss = id <= 255 ? 0 : 4;
+		id -= ss ? 256 : 0;
+	} else {
+		while (ss < 4 && id >= k_fix[ss + 1])
+			ss++;
+		id -= k_fix[ss];
+	}
+	if (id >= v->a->ntile[ss])
 		return;
-	t = v->a->tile[ss] + (id - k_fix[ss]) * 64;
+	t = v->a->tile[ss] + id * 64;
 	for (yy = 0; yy < 8; yy++) {
 		unsigned char *o = v->out + (long)(row * 8 + yy) * GBV1_SIDE + col * 8;
 
@@ -253,8 +276,9 @@ static void near(view *v, int d, int left, int right, int x0, int y0)
 	}
 }
 
-/* OverlayBounded: a masked picture at grid (row, col) of the window */
-static void overlay(view *v, const gbv1_pic *p, int row, int col)
+/* OverlayBounded: a picture at grid (row, col) of the window, colour
+ * `clear` transparent (-1: none) */
+static void overlay(view *v, const gbv1_pic *p, int row, int col, int clear)
 {
 	int yy, xx;
 
@@ -269,7 +293,7 @@ static void overlay(view *v, const gbv1_pic *p, int row, int col)
 			int x = col * 8 + xx;
 			unsigned char c = p->px[yy * p->w + xx];
 
-			if (c != GBV1_CLEAR && x >= 0 && x < GBV1_SIDE)
+			if (c != clear && x >= 0 && x < GBV1_SIDE)
 				v->out[y * GBV1_SIDE + x] = c;
 		}
 	}
@@ -291,24 +315,34 @@ void gbv1_draw(const gbv1_art *a, gbv1_wall_fn wf, void *ctx,
 	memset(out, sky, 44 * GBV1_SIDE);
 	memset(out + 44 * GBV1_SIDE, 0, 2 * GBV1_SIDE);
 	memset(out + 46 * GBV1_SIDE, 8, 42 * GBV1_SIDE);
-	if (outdoor && sky == 11) {
+	if (!a->dkk && outdoor && sky == 11) {
 		const gbv1_pic *sun = &a->sky[1];
 
 		if (hour >= 1 && hour <= 5) {
 			if (d == 2)
-				overlay(&v, sun, 5 - hour, 7);
+				overlay(&v, sun, 5 - hour, 7, 13);
 			else if (d == 4 && hour > 2)
-				overlay(&v, sun, 5 - hour, hour - 3);
+				overlay(&v, sun, 5 - hour, hour - 3, 13);
 		} else if (hour >= 13 && hour <= 18) {
 			if (d == 6)
-				overlay(&v, sun, hour - 13, 0);
+				overlay(&v, sun, hour - 13, 0, 13);
 			else if (d == 4 && hour >= 16)
-				overlay(&v, sun, hour - 13, hour - 8);
+				overlay(&v, sun, hour - 13, hour - 8, 13);
 		}
 		if (d == 0)
-			overlay(&v, &a->sky[0], 0, 0);
+			overlay(&v, &a->sky[0], 0, 0, 13);
 	}
-	overlay(&v, &a->sky[2], 5, 0);
+	if (a->dkk) {
+		/* GAME.OVR 0x39b01: outdoors SKYGRND 2 over the whole window,
+		 * from hour 14 the night sky (1) over its top, both unmasked */
+		if (outdoor) {
+			overlay(&v, &a->sky[2], 0, 0, -1);
+			if (hour >= 14)
+				overlay(&v, &a->sky[1], 0, 0, -1);
+		}
+	} else {
+		overlay(&v, &a->sky[2], 5, 0, 13);
+	}
 	for (step = 2; step >= 0; step--) {
 		if (step == 2)
 			far(&v, d, left, right, px, py);

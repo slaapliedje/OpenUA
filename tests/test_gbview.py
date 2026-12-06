@@ -1,5 +1,5 @@
-"""src/engine/gbview.c against tools/gbdaxwall.py: Champions of Krynn's 3D
-view as the game draws it.
+"""src/engine/gbview.c against tools/gbdaxwall.py: Champions' and Death
+Knights' 3D view as the games draw them.
 
 The Python is the reference (checked against DOS screenshots). The C must
 draw the same 88 x 88 pixels for every square and facing of every
@@ -27,6 +27,9 @@ SRC = [os.path.join(ROOT, "src", "engine", "gbview.c"),
 COK = os.path.expanduser(
     "~/.local/share/Steam/steamapps/common/Dungeons & Dragons Krynn Series/"
     "games/Champions of Krynn/GAME/COK")
+DKK = os.path.expanduser(
+    "~/.local/share/Steam/steamapps/common/Dungeons & Dragons Krynn Series/"
+    "games/Death Knights of Krynn/GAME/DKK")
 
 
 @pytest.fixture(scope="module")
@@ -54,8 +57,9 @@ def py_view(folder, geo, gmap, sets, at, sky=11, hour=12):
         if b != 255 and ws.defs[i] is None:
             ws.load(i + 1, b)
     x, y, f = at.split(",")
-    px = gbdaxwall.View(m, ws, sky=sky).draw(int(x), int(y), "NESW".index(f) * 2,
-                                            ws._dax("SKY.DAX"), hour)
+    px = gbdaxwall.View(m, ws, sky=sky).draw(
+        int(x), int(y), "NESW".index(f) * 2,
+        ws._dax("SKYGRND.DAX" if ws.dkk else "SKY.DAX"), hour)
     return [c for row in px for c in row]
 
 
@@ -80,7 +84,9 @@ def tile_block(n, seed):
         for k in range(32):
             hi, lo = (seed + i + k) % 16, (seed * 3 + i * 5 + k) % 16
             px.append(hi << 4 | lo)
-    return struct.pack("<HHHHB", 8, 1, 0, 0, n) + bytes(8) + bytes(px)
+    # Death Knights' 256-tile blocks say 0xff
+    return struct.pack("<HHHHB", 8, 1, 0, 0, min(n, 0xff)) + bytes(8) \
+        + bytes(px)
 
 
 def picture(h, w8, seed):
@@ -122,6 +128,54 @@ def test_synthetic_views_match_the_reference(cbin, synth):
                 (at, sky, hour)
 
 
+@pytest.fixture(scope="module")
+def synth_dkk(tmp_path_factory):
+    d = tmp_path_factory.mktemp("dkk")
+    planes = bytearray(1024)
+    for i in range(256):
+        planes[i] = ((i * 7) % 16) << 4 | ((i * 11) % 16)
+        planes[256 + i] = ((i * 13) % 16) << 4 | ((i * 3) % 16)
+        planes[512 + i] = 0x40 if i % 2 else 0x90   # both kinds
+    (d / "DKK.CFG").write_bytes(b"E\r\n")
+    (d / "GEO1.DAX").write_bytes(dax({32: b"\x01\x02" + bytes(planes)}))
+    # block 2 lives in the 4 files (Load8x8D): ids over all of 0..255
+    (d / "WALLDEF4.DAX").write_bytes(
+        dax({2: bytes((i * 37) % 256 for i in range(780 * 3))}))
+    (d / "8X8D4.DAX").write_bytes(dax({2: tile_block(256, 9)}))
+    (d / "SKYGRND.DAX").write_bytes(dax({1: picture(44, 11, 6),
+                                         2: picture(88, 11, 8)}))
+    return str(d)
+
+
+def test_death_knights_views_match_the_reference(cbin, synth_dkk):
+    ats = ["%d,%d,%s" % (x, y, f) for x in (0, 6, 15) for y in (0, 9, 15)
+           for f in "NESW"]                  # x odd: outdoors, even: in
+    for sky, hour in ((4, 22), (0, 3), (11, 14), (11, 13)):
+        got = c_views(cbin, synth_dkk, 1, 32, "2,255,255", ats, sky, hour)
+        for at, view in zip(ats, got):
+            assert view == py_view(synth_dkk, 1, 32, "2,255,255", at, sky,
+                                   hour), (at, sky, hour)
+
+
+def test_death_knights_tile_is_its_id(synth_dkk):
+    """Every id 1..255 is the 256-tile block's frame of that number, and
+    the backdrop is SKYGRND 2 unmasked outdoors (colour 13 drawn)."""
+    with open(os.path.join(synth_dkk, "GEO1.DAX"), "rb") as f:
+        m = gbgeo.GbMap.from_gen1_block(ecl.dax_blocks(f.read())[32])
+    ws = gbdaxwall.WallSets(synth_dkk, 1)
+    ws.load(1, 2)
+    assert ws.dkk and len(ws.sym[0]) == 256
+    v = gbdaxwall.View(m, ws, sky=4)
+    v.put(200, 3, 3)
+    assert [v.px[24 + k // 8][24 + k % 8] for k in range(64)] == \
+        [4 if c is None else c for c in ws.sym[0][200]]   # 13: the sky
+    sky = ws._dax("SKYGRND.DAX")
+    out = gbdaxwall.View(m, ws, sky=4)
+    out.backdrop(sky, 0, True, 12)
+    raw = [c for b in sky[2][17:17 + 88 * 44] for c in (b >> 4, b & 15)]
+    assert [c for row in out.px for c in row] == raw
+
+
 def test_a_group_loaded_into_set_2_is_shifted(cbin, synth):
     # WALLDEF block 4 alone into set 2 moves its ids past 0x2D by 0x46
     ats = ["7,7,N", "7,7,E", "3,12,S"]
@@ -155,6 +209,24 @@ def test_every_champions_map_matches_the_reference(cbin):
         got = c_views(cbin, COK, geo, gm, sets, ats, 0, 0)
         for at, view in zip(ats, got):
             assert view == py_view(COK, geo, gm, sets, at, 0, 0), (geo, gm, at)
+
+
+@pytest.mark.skipif(not os.path.isdir(DKK), reason="no Death Knights here")
+def test_every_death_knights_map_matches_the_reference(cbin):
+    ats = ["%d,%d,%s" % (x, y, f) for x in range(0, 16, 3)
+           for y in range(1, 16, 4) for f in "NESW"]
+    k = 0
+    for geo in (1, 2, 3):
+        with open(os.path.join(DKK, "GEO%d.DAX" % geo), "rb") as f:
+            maps = sorted(ecl.dax_blocks(f.read()))
+        for gm in maps:
+            sets = "%d,255,255" % (k % 7 + 1)      # every wall block in turn
+            k += 1
+            for sky, hour in ((4, 22), (11, 10)):
+                got = c_views(cbin, DKK, geo, gm, sets, ats, sky, hour)
+                for at, view in zip(ats, got):
+                    assert view == py_view(DKK, geo, gm, sets, at, sky,
+                                           hour), (geo, gm, sets, at)
 
 
 @pytest.mark.skipif(not os.path.isdir(COK), reason="no Champions of Krynn here")
