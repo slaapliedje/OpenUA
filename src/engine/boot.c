@@ -68,6 +68,7 @@
 #include "gbmaps.h"           /* ADR-0026: its maps                        */
 #include "gbdax.h"            /* ADR-0026: Champions' and Death Knights' .DAX */
 #include "gbdaxart.h"         /* ADR-0026: ... and their pictures         */
+#include "gbview.h"           /* ADR-0026: ... and Champions' 3D view     */
 #include "gbdaxmon.h"         /* ADR-0026: ... their monsters and items   */
 #include "gbsave.h"           /* ADR-0026: its saved games                 */
 #include "gbcells.h"          /* ADR-0026: its character cells             */
@@ -3181,6 +3182,7 @@ static short jt212(short row, short col, short edge);      /* CODE 7+0x5cc8 — 
 static void  jt199(unsigned char *page, short Y, short X, short row,
                    short col, short facing);                /* JT[199]=CODE 7+0x6234 frustum walker */
 static void  render_3d_faithful(unsigned char *px, short pitch, short sw, short sh);
+static int   gbs1_view_draw(unsigned char *out);   /* Champions' own 3D view */
 
 #ifdef FRUA_R3DEXTENT
 /* #63: what does render_3d_faithful ACTUALLY write?
@@ -15742,6 +15744,77 @@ static void render_3d_faithful(unsigned char *px, short pitch, short sw, short s
 
 	if (ds == NULL)
 		return;
+
+	/* A Champions 3D area draws its own view (gbs1_view_draw, gbview.c):
+	 * the game's 8 x 8 tiles in the game's 16 colours, which go to CLUT
+	 * 32..47 as the game's pictures' do (gbdaxart.c). FRUA's wall sets
+	 * are not loaded; their cache is invalidated so an ordinary area after
+	 * this one reloads its bands. The view is plain chunky pixels, so a
+	 * bitplane backend converts the scratch (no plane writers). */
+	{
+		static unsigned char gv[GBV1_SIDE * GBV1_SIDE];
+		static short s_ega_up;
+
+		if (gbs1_view_draw(gv)) {
+			short vp_pitch = pitch, gy, gx;
+			unsigned char *vp = dsp_viewport_scratch(&vp_pitch);
+			unsigned char *vt = vp ? vp : px;
+			short vpi = vp ? vp_pitch : pitch;
+
+			static const unsigned char ega[16][3] = {
+				{0,0,0},{0,0,170},{0,170,0},{0,170,170},{170,0,0},
+				{170,0,170},{170,85,0},{170,170,170},{85,85,85},
+				{85,85,255},{85,255,85},{85,255,255},{255,85,85},
+				{255,85,255},{255,255,85},{255,255,255}
+			};
+			const unsigned char *live =
+			    (const unsigned char *)(uintptr_t)g_a5_long(-3390);
+
+			/* the play screen's own loads (the dungeon setup's 256-entry
+			 * CLUT among them) write 32..47 too: put the game's colours
+			 * back whenever the live CLUT no longer holds them */
+			if (live != NULL && memcmp(live + 32 * 3, ega, sizeof ega) != 0)
+				s_ega_up = 0;
+			if (!s_ega_up || g_clut_clobbered) {
+				static RGBColor pal[16];
+				short k;
+
+				for (k = 0; k < 16; k++) {
+					pal[k].red   = (unsigned short)(ega[k][0] * 257);
+					pal[k].green = (unsigned short)(ega[k][1] * 257);
+					pal[k].blue  = (unsigned short)(ega[k][2] * 257);
+				}
+				port_clut_install_deferred(pal, 32, 16);
+				g_cw_grp[0] = g_cw_grp[1] = g_cw_grp[2] = -1;
+				g_clut_clobbered = 0;
+				s_chrome_drawn = 0;
+				s_ega_up = 1;
+			}
+			if (!s_chrome_drawn) {
+				port_draw_play_frame(px, pitch, sw, sh);
+				s_chrome_drawn = 1;
+			}
+#ifdef FRUA_VPP_WRITE
+			g_vpp_dst = NULL;
+			g_vpp_nochunky = 0;
+			dsp_viewport_chunky_valid(1);
+#endif
+			for (gy = 0; gy < GBV1_SIDE; gy++) {
+				unsigned char *row = vt + (long)(VT + gy) * vpi + VL;
+
+				if (VT + gy >= sh)
+					break;
+				for (gx = 0; gx < GBV1_SIDE; gx++)
+					row[gx] = (unsigned char)(32 + gv[gy * GBV1_SIDE + gx]);
+			}
+			dsp_viewport_note(VL, VT, GBV1_SIDE, GBV1_SIDE);
+			if (vp)
+				dsp_viewport_commit(VL, VT, GBV1_SIDE, GBV1_SIDE);
+			PERF_EXIT();
+			return;
+		}
+		s_ega_up = 0;
+	}
 
 	/* Pick the floor/ceiling/sky backdrop for the party cell's BackdropZone
 	 * BEFORE any load_backdrop below, so g_back_set is current here regardless
@@ -108861,6 +108934,135 @@ static void gbs1_load_pieces(const ecl_vm *vm, unsigned a, unsigned b, unsigned 
 		else            /* set i + 1: Death Knights' slot i + 1 */
 			g_gbs1_sets[k][0] = g_gbs1_sets[k][1] = -1;
 	}
+}
+
+/* CHAMPIONS' 3D VIEW, drawn as the game draws it (gbview.c, reference
+ * tools/gbdaxwall.py): the tiles of 8X8D<area>.DAX laid in per WALLDEF,
+ * not FRUA's wall pictures, so a wall slot looks as the game drew it
+ * (Throtl's gate at 7,15, slot 1 with the door flag, is an open archway;
+ * FRUA's stock set drew a wall there). The art follows LOAD_PIECES
+ * (g_gbs1_sets) and the game area (cell 0x7f12), loaded again when
+ * either changes. Death Knights has no WALLDEF files and keeps FRUA's
+ * walls for now. */
+static long gbs_dax_file_block(const char *name, int id, unsigned char *out, long max);
+static gbv1_art *g_gbv1;                      /* NewPtr'd on first use */
+static short     g_gbv1_key[7] = { -2 };      /* what g_gbv1 was loaded for */
+
+static int gbs1_view_on(void)
+{
+	return g_gbs_active && g_gbs_dialect == ECL_GEN1
+	    && ecl_peek(&g_gbs_vm, GBS1_CELL_DUNGEON) != 0;
+}
+
+static unsigned gbs1_view_wall(void *ctx, int x, int y, int d)
+{
+	const unsigned char *lvl = (const unsigned char *)ctx;
+	int w = lvl[3], h = lvl[2];
+
+	if (w <= 0 || h <= 0)
+		return 0;
+	x %= w;                     /* the game's maps wrap (COAB getMap_XXX) */
+	if (x < 0)
+		x += w;
+	y %= h;
+	if (y < 0)
+		y += h;
+	return (unsigned)jt285((short)(w * y + x), (short)d);
+}
+
+static void gbs1_view_load(void)
+{
+	static unsigned char blk[4096];
+	char  name[16];
+	int   area = ecl_peek(&g_gbs_vm, 0x7f12), i, b;
+	short key[7];
+	long  n;
+
+	if (area < 1 || area > 9)
+		area = 1;
+	key[0] = (short)area;
+	for (i = 0; i < 3; i++) {
+		key[1 + 2 * i] = g_gbs1_sets[i][0];
+		key[2 + 2 * i] = g_gbs1_sets[i][1];
+	}
+	if (g_gbv1 != NULL && memcmp(key, g_gbv1_key, sizeof key) == 0)
+		return;
+	if (g_gbv1 == NULL)
+		g_gbv1 = (gbv1_art *)NewPtr((long)sizeof *g_gbv1);
+	if (g_gbv1 == NULL)
+		return;
+	memset(g_gbv1, 0, sizeof *g_gbv1);
+	memcpy(g_gbv1_key, key, sizeof key);
+
+	/* the shared tiles (1..0x2D, block 203) and the area map's (202):
+	 * Champions keeps them in 8X8D1 */
+	jt394(name, "8X8D%d.DAX", area);
+	n = gbs_dax_file_block(name, 203, blk, (long)sizeof blk);
+	if (n < 0) {
+		jt394(name, "8X8D1.DAX");
+		n = gbs_dax_file_block(name, 203, blk, (long)sizeof blk);
+	}
+	if (n > 0)
+		gbv1_symbols(g_gbv1, 0, blk, n);
+	n = gbs_dax_file_block(name, 202, blk, (long)sizeof blk);
+	if (n > 0)
+		gbv1_symbols(g_gbv1, 4, blk, n);
+
+	/* each set LOAD_PIECES loaded, and the sets its block fills after it
+	 * (COAB LoadWalldef: tiles 8X8D block id*10+1.. for a group, id for
+	 * one set) */
+	for (i = 0; i < 3; i++) {
+		int blkid = g_gbs1_sets[i][0], cnt;
+
+		if (blkid < 0 || g_gbs1_sets[i][1] != i + 1 || g_gbv1->have[i])
+			continue;
+		jt394(name, "WALLDEF%d.DAX", area);
+		n = gbs_dax_file_block(name, blkid, blk, (long)sizeof blk);
+		cnt = n > 0 ? gbv1_walldef(g_gbv1, i + 1, blk, n) : -1;
+		if (cnt < 0) {
+			dbg_log_num("gbs: no WALLDEF block for the view, ", (long)blkid);
+			continue;
+		}
+		jt394(name, "8X8D%d.DAX", area);
+		for (b = 0; b < cnt; b++) {
+			int tid = cnt > 1 ? blkid * 10 + b + 1 : blkid;
+
+			n = gbs_dax_file_block(name, tid, blk, (long)sizeof blk);
+			if (n < 0 || gbv1_symbols(g_gbv1, i + 1 + b, blk, n) < 0)
+				dbg_log_num("gbs: no 8X8D block for the view, ", (long)tid);
+		}
+	}
+	for (i = 0; i < 3; i++) {
+		n = gbs_dax_file_block("SKY.DAX", 250 + i, blk, (long)sizeof blk);
+		if (n > 0)
+			gbv1_picture(blk, n, &g_gbv1->sky[i]);
+	}
+}
+
+/* Draw the view for the party's square into `out` (88 x 88 EGA indices):
+ * 1, or 0 when this is not a Champions 3D area or its art is missing. */
+static int gbs1_view_draw(unsigned char *out)
+{
+	const unsigned char *lvl = (const unsigned char *)(uintptr_t)g_a5_long(-12300);
+	const unsigned char *h = (const unsigned char *)g_a5_28006;
+	short x = (short)(signed char)g_a5_byte(-12288);
+	short y = (short)(signed char)g_a5_byte(-12287);
+	int   d = (int)(g_a5_byte(-12286) & 6);
+	unsigned char desc = 0;
+	int   outdoor, sky;
+
+	if (!gbs1_view_on() || lvl == NULL)
+		return 0;
+	gbs1_view_load();
+	if (g_gbv1 == NULL || !(g_gbv1->have[0] | g_gbv1->have[1] | g_gbv1->have[2]))
+		return 0;
+	if (x >= 0 && x < g_gbs_w && y >= 0 && y < g_gbs_h)
+		desc = g_gbs_desc[GBS_HDR + (long)y * g_gbs_w + x];
+	outdoor = desc < 0x80;              /* COAB ovr029: the roof byte */
+	sky = gbv1_sky_colour(ecl_peek(&g_gbs_vm, outdoor ? 0x4bfd : 0x4bfe));
+	gbv1_draw(g_gbv1, gbs1_view_wall, (void *)lvl, x, y, d, sky, outdoor,
+	          h != NULL ? h[8] : 12, out);
+	return 1;
 }
 
 /* 0x37 name, dest. Greybox calls it LOAD_PIECES, after Champions; in Dark
