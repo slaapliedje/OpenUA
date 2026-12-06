@@ -464,10 +464,17 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   for 0x4c3c (a counter no script reads: 1 at the outpost, +1 entering
   Throtl, +1 a step) and scratch cells; DOS loads it. 0x4bf0/0x4bf1 are
   the square before the last step (COAB lastXPos/lastYPos,
-  `GBS1_CELL_LAST`, `gbs1_note_square`). The view there still differs:
-  a Champions "door" edge (slot set, door flag set) becomes FRUA's
-  passable-but-textured byte, so Throtl's gate square is drawn walled
-  where DOS draws an open archway (stock wall art, not the game's).
+  `GBS1_CELL_LAST`, `gbs1_note_square`). A Champions 3D
+  area DRAWS ITS OWN VIEW (`gbs1_view_draw` -> src/engine/gbview.c,
+  reference tools/gbdaxwall.py, source COAB ovr031 Draw3dWorld): the
+  game's 8 x 8 tiles (8X8D<area>.DAX) laid into the 88 x 88 window per
+  WALLDEF<area>.DAX, from the engine's map (edge low nibble = the game's
+  slot) and g_gbs1_sets, sky 0x4bfd/0x4bfe, colours at CLUT 32..47; a
+  wall type mixes tiles of several symbol sets, a tile's set being its
+  id's range. Throtl's gate (7,15) is the archway DOS draws. Death
+  Knights has no WALLDEF files and still draws FRUA's stock walls. On
+  the ST the palette cache re-cuts a group with more than 4 indices its
+  pinned cut never saw (`ST_PC_NEWMAX`), or that view came out grey.
   The load recomputes a member's to-hit (jt21; rec[384], CoK 0x18c), and
   so does DOS (it loads 40 and writes 42): a kender with a hoopak hits at
   +2 in both Krynn games (Champions GAME.OVR 0x36780, DQK.EXE 0x9d6d,
