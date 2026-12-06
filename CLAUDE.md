@@ -472,7 +472,14 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   slot) and g_gbs1_sets, sky 0x4bfd/0x4bfe, colours at CLUT 32..47; a
   wall type mixes tiles of several symbol sets, a tile's set being its
   id's range. Throtl's gate (7,15) is the archway DOS draws. Death
-  Knights has no WALLDEF files and still draws FRUA's stock walls. On
+  Knights draws its own view too, numbered otherwise (GAME.OVR, in
+  gbdaxwall.py's docstring): its slot 0 block (LOAD_PIECES' first
+  operand) is one WALLDEF block of three sets, ids as stored, and 256
+  tiles where tile = id, both from the file the BLOCK names (1->1, 2->4,
+  3/4->2, 5/6->3, 7->5); the backdrop is SKYGRND.DAX 2 and, from hour
+  14, 1, unmasked, and its outdoor sky cell is 0x4bfe (Champions':
+  0x4bfd). Port and DOS match pixel for pixel in Kalaman (DOS EGA
+  captures with DOSBox Ctrl+F5, view at 24,24). On
   the ST the palette cache re-cuts a group with more than 4 indices its
   pinned cut never saw (`ST_PC_NEWMAX`), or that view came out grey.
   The load recomputes a member's to-hit (jt21; rec[384], CoK 0x18c), and
