@@ -434,8 +434,9 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   (`gbs_bigpic_is_games`). Not yet: the mark is FRUA's glyph, not
   Champions' square; fights there use the dungeon floor, not WILDCOM;
   saving on the overland writes the dungeon square (the cells carry the
-  overland one); script text shows doubled spaces and a space before
-  the punctuation after a string. Their
+  overland one). A PRINT carries on at the pen with nothing between
+  (COAB press_any_key; all three games' scripts carry their own spaces,
+  "S" "HE" is SHE): the port used to put a space between PRINTs. Their
   SAVES load: SAVGAMx.DAT (Champions) / .PTY (Death Knights) in SAVE,
   listed by jt582 (`gbs_dax_save_load`, reader `gbs1_read` in gbsave.c,
   reference gbsave.py `Gen1Save`, whose docstring has the layout: COAB's
