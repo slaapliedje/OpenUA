@@ -108427,14 +108427,6 @@ static void gbs_draw(int confirm)
 		gbs_panel();
 		g_a5_byte(-27911) = 17;
 		g_a5_byte(-27912) = 1;
-	} else if ((unsigned char)g_a5_byte(-27912) > 1 && g_gbs_text[0] != '\n') {
-		/* carrying on along a line: the space PRINT would have put
-		 * between the two pieces */
-		if (g_gbs_textlen < GBS_TEXT_MAX - 1) {
-			memmove(g_gbs_text + 1, g_gbs_text, (size_t)g_gbs_textlen + 1);
-			g_gbs_text[0] = ' ';
-			g_gbs_textlen++;
-		}
 	}
 	g_a5_byte(-27981) = 1;
 	{
@@ -108490,9 +108482,9 @@ static void gbs_text_put(const char *t, short n)
 	if (g_gbs_textlen == 0)
 		g_gbs_ink = ink;
 
-	if (g_gbs_textlen > 0 && g_gbs_textlen < GBS_TEXT_MAX - 1
-	 && g_gbs_text[g_gbs_textlen - 1] != '\n')
-		g_gbs_text[g_gbs_textlen++] = ' ';
+	/* each PRINT carries on at the pen, nothing between (COAB
+	 * press_any_key): the scripts carry their own spaces, "[0x7f7b]"
+	 * "00 STEEL PIECES." is a number times 100 and "S" "HE" is SHE */
 	for (i = 0; i < n && g_gbs_textlen < GBS_TEXT_MAX - 1; i++)
 		g_gbs_text[g_gbs_textlen++] = t[i];
 }
