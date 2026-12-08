@@ -438,8 +438,16 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   gbdaxart.py combat_set): WILDCOM and FRUA's outdoor field whenever
   0x4be6 is clear (the overland, Gargath), DUNGCOM in a dungeon;
   Champions' WILDCOM order is not FRUA's, so it fights outdoors on
-  FRUA's set 1. Death Knights' DOS shows "USING LEADERSHIP ABILITY"
-  before a fight (Gargath); the port does not.
+  FRUA's set 1. Allies come in the monster record (side byte 0, NPC
+  morale; Death Knights' Solamnic Knight, monster 64) and keep it. A
+  knight LEADS an ally as a fight begins (FRUA's jt542/l5392, whose
+  FRUA leader is a paladin by level; `g_rules->leadership` makes it a
+  knight by his order, Crown 20 / Sword 40 / Rose 80 + (CHA-13)*5, as
+  DQK.EXE 0x29b32 and Death Knights' GAME.OVR 0x237de do; Champions
+  has none); a led ally is the player's to command, and Death Knights
+  shows "Using leadership ability" / "X leads Y." (`gbs_leadership`).
+  Not yet: their fights draw FRUA's CPIC icons by monster number, not
+  the game's CPIC1.DAX.
   A save on the overland keeps the last DUNGEON square in its trailer
   and the overland one in 0x4bc3/0x4bc4, in DOS too (its saves C and G);
   the port's of C writes the same square. A PRINT carries on at the pen with nothing between
