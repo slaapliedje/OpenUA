@@ -158,3 +158,79 @@ def test_sprite_frames_decode_transparent():
         assert list(mask) == [1 if v else 0 for v in px]
         assert [g for g, m in zip(got, mask) if m] == [176 + (0 if v == 13 else v)
                                                        for v in px if v]
+
+
+# --- combat floors -----------------------------------------------------------
+
+FRUA = os.path.join(ROOT, "data", "work", "gamedata")
+
+
+def template(rnd, ntiles, extra):
+    """A TILE library like FRUA's DungCom/WildCom sets: the palette (CLUT
+    32..255), then `ntiles + extra` raw 24 x 24 tiles over 0..63."""
+    pal = struct.pack(">HHH", 1, 32, 224) + bytes([0, 0xc8]) + bytes(
+        rnd.randrange(256) for _ in range(224 * 3))
+    tiles = [struct.pack(">Hhh", 24, 0, 0) + bytes([3, 0xc0])
+             + bytes(rnd.randrange(64) for _ in range(576))
+             for _ in range(ntiles + extra)]
+    return gbdaxart._glib([pal] + tiles, b"TILE")
+
+
+def tile_block(rnd, n):
+    return struct.pack("<HHHHB", 24, 3, 0, 0, n) + bytes(8) + bytes(
+        rnd.randrange(256) for _ in range(n * 288))
+
+
+def c_combat(cbin, tmp_path, block, tmpl):
+    (tmp_path / "C.DAX").write_bytes(dax([(1, block)]))
+    (tmp_path / "T.CTL").write_bytes(tmpl)
+    r = subprocess.run([cbin, str(tmp_path / "O.CTL"), "combat",
+                        str(tmp_path / "C.DAX"), str(tmp_path / "T.CTL")],
+                       check=True, capture_output=True, text=True).stdout.strip()
+    assert not r.startswith("ERR"), r
+    return (tmp_path / "O.CTL").read_bytes()
+
+
+def test_synthetic_combat_sets_match_reference(cbin, tmp_path):
+    rnd = random.Random(11)
+    for n, extra in ((25, 1), (38, 2), (3, 0)):
+        b, t = tile_block(rnd, n), template(rnd, n, extra)
+        assert c_combat(cbin, tmp_path, b, t) == gbdaxart.combat_set(b, t), n
+
+
+def test_combat_set_tiles_and_colours():
+    """The block's tiles are 32 + index, the EGA colours at 32..47; a later
+    tile keeps its pixels but 32..47, now its nearest of 48 on."""
+    rnd = random.Random(5)
+    b, t = tile_block(rnd, 4), template(rnd, 4, 1)
+    out = art_convert.parse(gbdaxart.combat_set(b, t))
+    src = art_convert.parse(t)
+    assert out["entries"][0][8:8 + 48] == b"".join(bytes(c) for c in gbdaxart.EGA)
+    assert out["entries"][0][8 + 48:] == src["entries"][0][8 + 48:]
+    for k in range(4):
+        px = [n for c in b[17 + 288 * k:17 + 288 * (k + 1)] for n in (c >> 4, c & 15)]
+        assert list(out["entries"][1 + k][8:]) == [32 + v for v in px]
+    last = out["entries"][5][8:]
+    assert all(not 32 <= v < 48 for v in last)
+    assert [v for v, w in zip(last, src["entries"][5][8:]) if not 32 <= w < 48] == \
+        [w for w in src["entries"][5][8:] if not 32 <= w < 48]
+
+
+@pytest.mark.skipif(not os.path.isdir(GAMES[1])
+                    or not os.path.exists(os.path.join(FRUA, "DUNGCOM.CTL")),
+                    reason="the games are not on this machine")
+def test_real_combat_sets_match_reference(cbin, tmp_path):
+    for kind, game in (("DUNGCOM", GAMES[0]), ("DUNGCOM", GAMES[1]),
+                       ("WILDCOM", GAMES[1])):
+        lib = art_convert.parse(open(os.path.join(FRUA, kind + ".CTL"), "rb").read())
+        t = lib["entries"][1]
+        with open(os.path.join(game, kind + ".DAX"), "rb") as f:
+            b = ecl.dax_blocks(f.read())[1]
+        want = gbdaxart.combat_set(b, t)
+        (tmp_path / "C.DAX").write_bytes(open(os.path.join(game, kind + ".DAX"), "rb").read())
+        (tmp_path / "T.CTL").write_bytes(t)
+        r = subprocess.run([cbin, str(tmp_path / "O.CTL"), "combat",
+                            str(tmp_path / "C.DAX"), str(tmp_path / "T.CTL")],
+                           check=True, capture_output=True, text=True).stdout.strip()
+        assert not r.startswith("ERR"), r
+        assert (tmp_path / "O.CTL").read_bytes() == want, (kind, game)

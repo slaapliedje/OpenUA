@@ -40,6 +40,22 @@ A SPRITE (--sprite) is written as the Dark Queen's converted SPRIT.CTL has
 them: the colours at CLUT 176..191, each frame transparent where the pixel is
 EGA 0 (method 23, type 7) and placed by its x and y.
 
+A COMBAT FLOOR (--combat TEMPLATE) is DUNGCOM.DAX's or WILDCOM.DAX's one
+block, a 24 x 24 tile set (the 17-byte header, items = the tile count, 4
+bits a pixel), written as a set of FRUA's DungCom/WildCom: TEMPLATE is
+FRUA's own set of that kind (a TILE library: entry 0 the palette, CLUT
+32..255, then 24 x 24 tiles, raw, a byte a pixel), copied whole with the
+16 EGA colours put at CLUT 32..47 and tile k's pixels replaced by 32 +
+index, for every tile the block has; FRUA's tiles past those keep
+their pixels but a colour of 32..47, which becomes the template's
+nearest of 48 on (the first, by squared RGB distance). The orders agree: Death Knights'
+25 DUNGCOM and 38 WILDCOM tiles are FRUA's first 25 and 38 (FRUA, after
+the Dark Queen, adds a cursor; a table and a chair), and so are
+Champions' 25 DUNGCOM tiles; Champions' 35 WILDCOM tiles are laid out
+otherwise and are not this.
+
+    python3 tools/gbdaxart.py DUNGCOM.DAX --combat SET1.CTL -o DUNG1120.CTL
+
 The game data is the user's own; nothing here ships any.
 """
 import struct
@@ -162,6 +178,54 @@ def library(blocks, shift=0, sprite=False):
     return _glib([table] + [picture(b, sprite) for _, b in blocks], b"GLIB", 1)
 
 
+TILE = 24                   # a combat tile's side
+
+
+def combat_set(block, template):
+    """A DUNGCOM/WILDCOM block over FRUA's set of that kind (the docstring)."""
+    if len(block) < 17:
+        raise DaxArtError("an empty block")
+    h, w8 = struct.unpack_from("<HH", block, 0)
+    n = block[8]
+    if h != TILE or w8 != TILE // 8 or len(block) != 17 + n * TILE * TILE // 2:
+        raise DaxArtError("not a block of 24 x 24 tiles")
+    t = art_convert.parse(template)
+    if t["magic"] != art_convert.GLIB or t["count"] < n + 1:
+        raise DaxArtError("the template has too few tiles")
+    out = bytearray(template)
+    pal = t["offsets"][0]
+    start, cnt = struct.unpack_from(">HH", template, pal + 2)
+    if template[pal + 7] & 15 != 8 or start > BASE or start + cnt < BASE + 16:
+        raise DaxArtError("the template's entry 0 is not its palette")
+    for i, c in enumerate(EGA):
+        q = pal + 8 + 3 * (BASE + i - start)
+        out[q:q + 3] = bytes(c)
+    old = {i: template[pal + 8 + 3 * (i - start):pal + 11 + 3 * (i - start)]
+           for i in range(start, start + cnt)}
+    near = {}
+    for v in range(BASE, BASE + 16):
+        near[v] = min((j for j in old if j >= BASE + 16),
+                      key=lambda j: (sum((x - y) ** 2 for x, y in zip(old[j], old[v])), j))
+    for k in range(n, t["count"] - 1):
+        e = t["offsets"][k + 1]
+        if template[e + 7] & 15 != 0:
+            continue
+        for i in range(e + 8, t["offsets"][k + 2]):
+            if out[i] in near:
+                out[i] = near[out[i]]
+    for k in range(n):
+        e = t["offsets"][k + 1]
+        if (t["offsets"][k + 2] - e < 8 + TILE * TILE
+                or struct.unpack_from(">H", template, e)[0] != TILE
+                or template[e + 6] != TILE // 8 or template[e + 7] & 15 != 0):
+            raise DaxArtError("template tile %d is not a raw 24 x 24 tile" % k)
+        src = block[17 + k * TILE * TILE // 2:]
+        for i in range(TILE * TILE):
+            b = src[i >> 1]
+            out[e + 8 + i] = BASE + (b & 15 if i & 1 else b >> 4)
+    return bytes(out)
+
+
 def archive_blocks(paths):
     """The blocks of the archives in their order, an id seen before left out
     (the engine's order: each archive read once, front to back)."""
@@ -183,6 +247,15 @@ def main(argv):
         print(__doc__)
         return 2
     out = argv[argv.index("-o") + 1]
+    if "--combat" in argv:
+        with open(argv[argv.index("--combat") + 1], "rb") as fh:
+            tmpl = fh.read()
+        with open(argv[0], "rb") as fh:
+            blk = ecl.dax_blocks(fh.read())[1]
+        with open(out, "wb") as fh:
+            fh.write(combat_set(blk, tmpl))
+        print("%s: %d tiles" % (out, blk[8]))
+        return 0
     shift = int(argv[argv.index("--shift") + 1]) if "--shift" in argv else 0
     blocks = archive_blocks([a for a in argv[:argv.index("-o")]
                              if a.upper().endswith(".DAX")])

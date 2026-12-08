@@ -9,9 +9,14 @@
  * (an id seen before is left out), as the engine
  * assembles it: gbda_head, then each gbda_picture. Prints its size or
  * "ERR <code> <id>".
+ *
+ *   gbdaxart_host <OUT> combat <file.DAX> <TEMPLATE>
+ *
+ * writes gbda_combat of the archive's block 1 over the template set.
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "../src/engine/gbdax.h"
 #include "../src/engine/gbdaxart.h"
@@ -27,6 +32,31 @@ int main(int argc, char **argv)
 	int      f, nf = argc - 3, i, j, sprite;
 	FILE    *o, *fh;
 
+	if (argc == 5 && strcmp(argv[2], "combat") == 0) {
+		static unsigned char t[1 << 18], out[1 << 18];
+		long tl, bl, m;
+
+		if ((fh = fopen(argv[3], "rb")) == NULL)
+			return 2;
+		dl[0] = (long)fread(d[0], 1, sizeof d[0], fh);
+		fclose(fh);
+		if ((fh = fopen(argv[4], "rb")) == NULL)
+			return 2;
+		tl = (long)fread(t, 1, sizeof t, fh);
+		fclose(fh);
+		bl = gbdax_block(d[0], dl[0], 1, blk, (long)sizeof blk);
+		m = gbda_combat(blk, bl, t, tl, out, (long)sizeof out);
+		if (m < 0) {
+			printf("ERR %ld 1\n", m);
+			return 0;
+		}
+		if ((o = fopen(argv[1], "wb")) == NULL)
+			return 2;
+		fwrite(out, 1, (size_t)m, o);
+		fclose(o);
+		printf("%ld\n", m);
+		return 0;
+	}
 	if (argc < 4 || nf > 8)
 		return 2;
 	sprite = atoi(argv[2]) < 0;

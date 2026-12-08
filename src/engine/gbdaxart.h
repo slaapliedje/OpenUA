@@ -29,6 +29,16 @@ long gbda_picture(const unsigned char *block, long len,
 long gbda_sprite(const unsigned char *block, long len,
                  unsigned char *out, long max);
 
+/* A combat floor (gbdaxart.combat_set): DUNGCOM.DAX's or WILDCOM.DAX's
+ * block of 24 x 24 tiles over FRUA's own set of that kind (`tmpl`, a TILE
+ * library: the palette, then raw tiles), copied into `out` with the EGA
+ * colours at CLUT 32..47 and the block's tiles in place of the first; a
+ * later tile's colour of 32..47 becomes the template's nearest of 48 on.
+ * `out` needs `tlen` bytes; returns tlen or a GBDA_E code. */
+long gbda_combat(const unsigned char *block, long len,
+                 const unsigned char *tmpl, long tlen,
+                 unsigned char *out, long max);
+
 /* The library's head: the GLIB header and offset table for `n` pictures
  * whose sizes are `size[]`, then entry 0, the id table (`id[k] + shift`
  * against entry k + 1), into `out`. Returns the bytes written; the

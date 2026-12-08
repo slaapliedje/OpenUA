@@ -330,3 +330,91 @@ long gbda_head(const unsigned *id, const long *size, unsigned n, unsigned shift,
 	}
 	return w.n;
 }
+
+static unsigned long be32(const unsigned char *p)
+{
+	return (unsigned long)p[0] << 24 | (unsigned long)p[1] << 16
+	     | (unsigned long)p[2] << 8 | p[3];
+}
+
+#define TILE 24
+
+long gbda_combat(const unsigned char *block, long len,
+                 const unsigned char *tmpl, long tlen,
+                 unsigned char *out, long max)
+{
+	unsigned long off[256];
+	unsigned      n, cnt, k, start, ncol, v, j;
+	unsigned char near[16];
+	long          i, pal;
+
+	if (block == NULL || len < 17 || (block[0] | block[1] << 8) != TILE
+	 || (block[2] | block[3] << 8) != TILE / 8)
+		return GBDA_EFRAME;
+	n = block[8];
+	if (len != 17 + (long)n * TILE * TILE / 2)
+		return GBDA_EFRAME;
+	if (tlen < GBDA_HDR || memcmp(tmpl, "GLIB", 4) != 0)
+		return GBDA_EFRAME;
+	cnt = (unsigned)tmpl[8] << 8 | tmpl[9];
+	if (cnt < n + 1 || cnt > 255 || GBDA_HDR + 4L * (cnt + 1) > tlen)
+		return GBDA_EFRAME;
+	for (k = 0; k <= cnt; k++) {
+		off[k] = be32(tmpl + GBDA_HDR + 4 * k);
+		if (off[k] > (unsigned long)tlen || (k && off[k] < off[k - 1]))
+			return GBDA_EFRAME;
+	}
+	if (max < tlen)
+		return GBDA_EROOM;
+	pal = (long)off[0];
+	if (off[1] < off[0] + 8)
+		return GBDA_EFRAME;
+	start = (unsigned)tmpl[pal + 2] << 8 | tmpl[pal + 3];
+	ncol = (unsigned)tmpl[pal + 4] << 8 | tmpl[pal + 5];
+	if ((tmpl[pal + 7] & 15) != 8 || start > BASE || start + ncol < BASE + 16
+	 || off[0] + 8 + 3UL * ncol > off[1])
+		return GBDA_EFRAME;
+	memcpy(out, tmpl, (size_t)tlen);
+	/* the nearest of 48 on, by the template's own colours */
+	for (v = 0; v < 16; v++) {
+		const unsigned char *c = tmpl + pal + 8 + 3 * (BASE + v - start);
+		long best = -1, bd = 0;
+
+		for (j = BASE + 16; j < start + ncol; j++) {
+			const unsigned char *d = tmpl + pal + 8 + 3 * (j - start);
+			long dd = (long)(d[0] - c[0]) * (d[0] - c[0])
+			        + (long)(d[1] - c[1]) * (d[1] - c[1])
+			        + (long)(d[2] - c[2]) * (d[2] - c[2]);
+
+			if (best < 0 || dd < bd) {
+				best = (long)j;
+				bd = dd;
+			}
+		}
+		near[v] = (unsigned char)(best < 0 ? BASE + v : best);
+	}
+	for (v = 0; v < 16; v++)
+		memcpy(out + pal + 8 + 3 * (BASE + v - start), k_ega[v], 3);
+	for (k = n; k + 1 < cnt; k++) {
+		unsigned long e = off[k + 1];
+
+		if (off[k + 2] < e + 8 || (tmpl[e + 7] & 15) != 0)
+			continue;
+		for (i = (long)e + 8; i < (long)off[k + 2]; i++)
+			if (out[i] >= BASE && out[i] < BASE + 16)
+				out[i] = near[out[i] - BASE];
+	}
+	for (k = 0; k < n; k++) {
+		unsigned long e = off[k + 1];
+		const unsigned char *src = block + 17 + (long)k * TILE * TILE / 2;
+
+		if (off[k + 2] < e + 8 + TILE * TILE
+		 || ((unsigned)tmpl[e] << 8 | tmpl[e + 1]) != TILE
+		 || tmpl[e + 6] != TILE / 8 || (tmpl[e + 7] & 15) != 0)
+			return GBDA_EFRAME;
+		for (i = 0; i < TILE * TILE; i++)
+			out[e + 8 + i] = (unsigned char)(BASE
+			    + ((i & 1) ? (src[i >> 1] & 15) : (src[i >> 1] >> 4)));
+	}
+	return tlen;
+}
