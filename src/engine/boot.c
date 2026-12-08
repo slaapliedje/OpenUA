@@ -35737,6 +35737,7 @@ static void        l3b1e(long a, short b, short c, long grp, short id);
  * binds the raw name (kind -1, mode 1), and shows piece b with
  * id a (CH-names) or a+128, plus the b+38 pair. The slot handle is
  * released through l31dc either way. */
+static short gbs_icon_of(short monster);
 static void jt56(const char *name, short a, short b)
 {
 	char  buf[200];
@@ -35760,6 +35761,8 @@ static void jt56(const char *name, short a, short b)
 
 	if (jt396(name, ua_strs_at(0x1000) /* "CPIC" */)) {
 		short sub = (name[0] == 'C' && name[1] == 'H') ? 0 : 15;
+
+		a = gbs_icon_of(a);     /* Death Knights: the game's picture */
 
 		l33ac(buf, (short)(unsigned char)a, (short)3, sub, &handle);
 		l3b1e((long)(uintptr_t)handle, (short)0, (short)0,
@@ -108046,6 +108049,25 @@ static char           g_gbs_ready, g_gbs_active, g_gbs_init_pending;
  * and monster sprites are built from .DAX (gbs_dax_art) and a big picture
  * n is FRUA's n + 128 */
 static char           g_gbs_dax;
+/* Death Knights fights with its own icons (gbs_dax_icons): the picture
+ * each monster's LOAD_MONSTER named, + 1, by the port's monster number. */
+static char           g_gbs_dax_icons;
+static unsigned char  g_gbs_icon[256];
+
+/* The CPIC picture jt56 shows for monster `monster` (FRUA: its number).
+ * In Death Knights, the picture its LOAD_MONSTER named, or, as the game
+ * shows an NPC (COAB load_npc), the game's own monster number: the
+ * port's is one up. */
+static short gbs_icon_of(short monster)
+{
+	unsigned char m = (unsigned char)monster;
+
+	if (!g_gbs_active || !g_gbs_dax_icons)
+		return monster;
+	if (g_gbs_icon[m] != 0)
+		return (short)(g_gbs_icon[m] - 1);
+	return (short)(m != 0 ? m - 1 : 0);
+}
 /* Champions numbers its pictures again in each of PIC1..3.DAX, and a
  * script in ECLn.DAX shows PICn's (every picture its scripts show is
  * there): each PIC file is then a library of its own, PICG, PICH, ...,
@@ -108145,6 +108167,7 @@ static unsigned char g_gbs_daxbuf[65536];
 static short gbs_open_game(const char *name);
 static int   gbs_dax_game(void);
 static unsigned char gbs_dax_dialect(void);
+static int   gbs_dax_icons(const char *out);
 
 /* Whether the game numbers its pictures again in each PIC file (Champions;
  * g_gbs_dax_perfile): an id in two of PIC1..9.DAX. Death Knights numbers
@@ -108346,6 +108369,8 @@ static int gbs_game_art(const char *name, const char *design_path)
 			return gbs_dax_art("BIGPIC", 128, design_path, 0);
 		if (strcmp(base, "SPRIT") == 0)
 			return gbs_dax_art("SPRIT", 0, design_path, 0);
+		if (strcmp(base, "CPIC") == 0 && gbs_dax_dialect() == ECL_GEN1_DOK)
+			return gbs_dax_icons(design_path);
 		return 0;
 	}
 	for (k = 0; k < (short)(sizeof lib / sizeof lib[0]); k++)
@@ -109846,8 +109871,9 @@ static int gbs_training(ecl_vm *vm)
  * Treasure staged before a fight rides into it: FRUA shows the pile together
  * with what the monsters carried.
  *
- * NOT DONE: surprise (the Dark Queen has none) and the picture number
- * LOAD_MONSTER carries (FRUA shows CPIC by monster number). */
+ * NOT DONE: surprise (the Dark Queen has none), and the picture number
+ * LOAD_MONSTER carries outside Death Knights (FRUA shows CPIC by monster
+ * number; gbs_icon_of). */
 static int gbs_combat(ecl_vm *vm)
 {
 	unsigned char ev[20];
@@ -110252,6 +110278,9 @@ static int gbs_op(void *ctx, ecl_vm *vm, const ecl_insn *ins)
 		g_gbs_mon[g_gbs_nmon][1] = (unsigned char)ecl_rvalue(vm, &ins->arg[1]);
 		if (g_gbs_mon[g_gbs_nmon][1] == 0)
 			g_gbs_mon[g_gbs_nmon][1] = 1;
+		if (ins->argc >= 3)     /* its picture (gbs_icon_of) */
+			g_gbs_icon[g_gbs_mon[g_gbs_nmon][0]] =
+			    (unsigned char)(ecl_rvalue(vm, &ins->arg[2]) + 1);
 		if (g_gbs_mon[g_gbs_nmon][0] != 0)
 			g_gbs_nmon++;
 		return ECL_HOST_OK;
@@ -110873,6 +110902,67 @@ static long gbs_dax_file_block(const char *name, int id, unsigned char *out, lon
 		return -1;
 	n = gbdax_block(g_gbs_daxbuf, got, id, out, max);
 	return n < 0 ? -1 : n;
+}
+
+/* Death Knights' monster icons: CPIC1.DAX as FRUA's CPIC.CTL, written
+ * into the design (`out`, its path) on first use, as l17e2 asks
+ * gbs_game_art on a miss (gbda_icon, reference gbdaxart.py
+ * icon_library): block n the monster ready, n + 128 attacking, the ids
+ * FRUA's library has. jt56 shows a monster the picture its LOAD_MONSTER
+ * named (g_gbs_icon). Champions keeps one CPIC file per game area
+ * (CPIC1..3, by the running script's file) and still fights with FRUA's
+ * icons. 1 when written. */
+static int gbs_write_file(const char *path, const unsigned char *b, long len);
+
+static int gbs_dax_icons(const char *out)
+{
+	static unsigned      id[256];
+	static long          size[256];
+	unsigned char        ids[256], *buf = NULL, *blk;
+	long                 got, total, at, m;
+	unsigned             n = 0, k;
+	int                  c, b, i, ok = 0;
+
+	got = gbs_dax_load("CPIC1.DAX");
+	if (got <= 0 || (blk = (unsigned char *)NewPtr(16384L)) == NULL)
+		return 0;
+	c = gbdax_ids(g_gbs_daxbuf, got, ids, 256);
+	total = GBDA_HDR + 4L * 3 + 2 + 56;
+	for (b = 0; b < 256; b++) {             /* in id order */
+		long bl;
+
+		for (i = 0; i < c && ids[i] != b; i++)
+			;
+		if (i == c)
+			continue;
+		bl = gbdax_block(g_gbs_daxbuf, got, b, blk, 16384L);
+		m = bl <= 0 ? -1 : gbda_icon(blk, bl, NULL, 0);
+		if (m <= 0)
+			continue;               /* not an icon this reads */
+		id[n] = (unsigned)b;
+		size[n++] = m;
+		total += 4 + 4 + m;
+	}
+	if (n == 0 || (buf = (unsigned char *)NewPtr(total)) == NULL)
+		goto done;
+	at = gbda_icon_head(id, size, n, buf);
+	for (k = 0; k < n; k++) {
+		long bl = gbdax_block(g_gbs_daxbuf, got, (int)id[k], blk, 16384L);
+
+		m = gbda_icon(blk, bl, buf + at, total - at);
+		if (m != size[k])
+			goto done;
+		at += m;
+	}
+	if (at == total && gbs_write_file(out, buf, total)) {
+		ok = 1;
+		dbg_file_str("gbs: the game's combat icons built: ", out);
+	}
+done:
+	if (buf != NULL)
+		DisposePtr((Ptr)buf);
+	DisposePtr((Ptr)blk);
+	return ok;
 }
 
 /* CHAMPIONS' AND DEATH KNIGHTS' ITEMS (gbdaxmon.c, reference
@@ -112163,6 +112253,7 @@ static void gbs_area_load(short geo_num)
 	}
 	g_gbs_dax = (char)gbs_dax_game();
 	g_gbs_dax_perfile = (char)(g_gbs_dax && gbs_dax_perfile());
+	g_gbs_dax_icons = (char)(g_gbs_dax && gbs_dax_dialect() == ECL_GEN1_DOK);
 	g_gbs_w   = g_gbs_desc[4];
 	g_gbs_h   = g_gbs_desc[5];
 	g_gbs_map = g_gbs_desc[6];
