@@ -9,6 +9,9 @@
 
 #define BASE   32               /* the CLUT entry EGA colour 0 goes to */
 #define SBASE 176               /* ... in a sprite (gbdaxart.SPRITE_BASE) */
+#define CBASE 144               /* ... in a fight: floor tiles and icons,
+                                 * where FRUA's own monster icons are drawn
+                                 * (gbdaxart.COMBAT_BASE) */
 
 static const unsigned char k_ega[16][3] = {
 	{ 0, 0, 0 }, { 0, 0, 170 }, { 0, 170, 0 }, { 0, 170, 170 },
@@ -332,10 +335,10 @@ long gbda_head(const unsigned *id, const long *size, unsigned n, unsigned shift,
 }
 
 /* gbdaxart.icon_entry: one CPIC block as a raw type-5 frame, 255 where
- * the game masks colour 0, 32 + index elsewhere: a fight's colours are its
- * floor set's (FRUA never installs the icon library's palette), and the
- * games' floors (gbda_combat) hold the EGA colours at 32..47. */
-#define IBASE  BASE
+ * the game masks colour 0, 144 + index elsewhere: a fight's colours are
+ * its floor set's (FRUA never installs the icon library's palette), and
+ * the games' floors (gbda_combat) hold the EGA colours at 144..159. */
+#define IBASE  CBASE
 #define ICLEAR 255
 
 long gbda_icon(const unsigned char *block, long len,
@@ -373,7 +376,7 @@ long gbda_icon(const unsigned char *block, long len,
 
 /* gbdaxart.icon_library's head: the flat TILE GLIB's header and offsets,
  * entry 0 the id table (id[k] against entry k + 2), entry 1 the palette
- * (the EGA colours at CLUT 32..47). The icons follow in order. */
+ * (the EGA colours at CLUT 144..159). The icons follow in order. */
 long gbda_icon_head(const unsigned *id, const long *size, unsigned n,
                     unsigned char *out)
 {
@@ -432,8 +435,7 @@ long gbda_combat(const unsigned char *block, long len,
                  unsigned char *out, long max)
 {
 	unsigned long off[256];
-	unsigned      n, cnt, k, start, ncol, v, j;
-	unsigned char near[16];
+	unsigned      n, cnt, k, start, ncol, v;
 	long          i, pal;
 
 	if (block == NULL || len < 17 || (block[0] | block[1] << 8) != TILE
@@ -459,39 +461,12 @@ long gbda_combat(const unsigned char *block, long len,
 		return GBDA_EFRAME;
 	start = (unsigned)tmpl[pal + 2] << 8 | tmpl[pal + 3];
 	ncol = (unsigned)tmpl[pal + 4] << 8 | tmpl[pal + 5];
-	if ((tmpl[pal + 7] & 15) != 8 || start > BASE || start + ncol < BASE + 16
+	if ((tmpl[pal + 7] & 15) != 8 || start > CBASE || start + ncol < CBASE + 16
 	 || off[0] + 8 + 3UL * ncol > off[1])
 		return GBDA_EFRAME;
 	memcpy(out, tmpl, (size_t)tlen);
-	/* the nearest of 48 on, by the template's own colours */
-	for (v = 0; v < 16; v++) {
-		const unsigned char *c = tmpl + pal + 8 + 3 * (BASE + v - start);
-		long best = -1, bd = 0;
-
-		for (j = BASE + 16; j < start + ncol; j++) {
-			const unsigned char *d = tmpl + pal + 8 + 3 * (j - start);
-			long dd = (long)(d[0] - c[0]) * (d[0] - c[0])
-			        + (long)(d[1] - c[1]) * (d[1] - c[1])
-			        + (long)(d[2] - c[2]) * (d[2] - c[2]);
-
-			if (best < 0 || dd < bd) {
-				best = (long)j;
-				bd = dd;
-			}
-		}
-		near[v] = (unsigned char)(best < 0 ? (long)(BASE + v) : best);
-	}
 	for (v = 0; v < 16; v++)
-		memcpy(out + pal + 8 + 3 * (BASE + v - start), k_ega[v], 3);
-	for (k = n; k + 1 < cnt; k++) {
-		unsigned long e = off[k + 1];
-
-		if (off[k + 2] < e + 8 || (tmpl[e + 7] & 15) != 0)
-			continue;
-		for (i = (long)e + 8; i < (long)off[k + 2]; i++)
-			if (out[i] >= BASE && out[i] < BASE + 16)
-				out[i] = near[out[i] - BASE];
-	}
+		memcpy(out + pal + 8 + 3 * (CBASE + v - start), k_ega[v], 3);
 	for (k = 0; k < n; k++) {
 		unsigned long e = off[k + 1];
 		const unsigned char *src = block + 17 + (long)k * TILE * TILE / 2;
@@ -501,7 +476,7 @@ long gbda_combat(const unsigned char *block, long len,
 		 || tmpl[e + 6] != TILE / 8 || (tmpl[e + 7] & 15) != 0)
 			return GBDA_EFRAME;
 		for (i = 0; i < TILE * TILE; i++)
-			out[e + 8 + i] = (unsigned char)(BASE
+			out[e + 8 + i] = (unsigned char)(CBASE
 			    + ((i & 1) ? (src[i >> 1] & 15) : (src[i >> 1] >> 4)));
 	}
 	return tlen;

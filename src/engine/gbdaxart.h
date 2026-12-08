@@ -32,8 +32,9 @@ long gbda_sprite(const unsigned char *block, long len,
 /* A combat floor (gbdaxart.combat_set): DUNGCOM.DAX's or WILDCOM.DAX's
  * block of 24 x 24 tiles over FRUA's own set of that kind (`tmpl`, a TILE
  * library: the palette, then raw tiles), copied into `out` with the EGA
- * colours at CLUT 32..47 and the block's tiles in place of the first; a
- * later tile's colour of 32..47 becomes the template's nearest of 48 on.
+ * colours at CLUT 144..159 (no FRUA floor tile uses them; FRUA's monster
+ * icons are drawn there) and the block's tiles, 144 + index, in place of
+ * the first. A block of no tiles leaves FRUA's tiles, with the colours.
  * `out` needs `tlen` bytes; returns tlen or a GBDA_E code. */
 long gbda_combat(const unsigned char *block, long len,
                  const unsigned char *tmpl, long tlen,
@@ -48,7 +49,7 @@ long gbda_head(const unsigned *id, const long *size, unsigned n, unsigned shift,
 
 /* A monster's combat icon (gbdaxart.icon_entry): one CPIC<n>.DAX block,
  * a plain frame, as a raw frame entry of FRUA's CPIC.CTL, 255 (clear)
- * where the pixel is EGA 0 and 32 + index elsewhere (the floor set's EGA
+ * where the pixel is EGA 0 and 144 + index elsewhere (the floor set's EGA
  * colours: FRUA draws a fight in its floor set's palette). Its size, or a
  * GBDA_E code; `out` NULL with max 0 only measures. */
 long gbda_icon(const unsigned char *block, long len,
@@ -56,7 +57,7 @@ long gbda_icon(const unsigned char *block, long len,
 
 /* The icon library's head (gbdaxart.icon_library): the GLIB header and
  * offsets for `n` icons of sizes `size[]`, entry 0 the id table (`id[k]`
- * against entry k + 2), entry 1 the EGA colours at CLUT 32..47; the
+ * against entry k + 2), entry 1 the EGA colours at CLUT 144..159; the
  * icons follow in order. `out` needs GBDA_HDR + 4 * (n + 3) + 2 + 4 * n
  * + 56. Returns the bytes written. */
 long gbda_icon_head(const unsigned *id, const long *size, unsigned n,

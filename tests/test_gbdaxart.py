@@ -193,27 +193,26 @@ def c_combat(cbin, tmp_path, block, tmpl):
 
 def test_synthetic_combat_sets_match_reference(cbin, tmp_path):
     rnd = random.Random(11)
-    for n, extra in ((25, 1), (38, 2), (3, 0)):
+    for n, extra in ((25, 1), (38, 2), (3, 0), (0, 3)):    # 0: Champions' wild
         b, t = tile_block(rnd, n), template(rnd, n, extra)
         assert c_combat(cbin, tmp_path, b, t) == gbdaxart.combat_set(b, t), n
 
 
 def test_combat_set_tiles_and_colours():
-    """The block's tiles are 32 + index, the EGA colours at 32..47; a later
-    tile keeps its pixels but 32..47, now its nearest of 48 on."""
+    """The block's tiles are 144 + index, the EGA colours at 144..159; the
+    rest of the palette and FRUA's later tiles are as they were."""
     rnd = random.Random(5)
     b, t = tile_block(rnd, 4), template(rnd, 4, 1)
     out = art_convert.parse(gbdaxart.combat_set(b, t))
     src = art_convert.parse(t)
-    assert out["entries"][0][8:8 + 48] == b"".join(bytes(c) for c in gbdaxart.EGA)
-    assert out["entries"][0][8 + 48:] == src["entries"][0][8 + 48:]
+    q = 8 + 3 * (144 - 32)
+    assert out["entries"][0][q:q + 48] == b"".join(bytes(c) for c in gbdaxart.EGA)
+    assert out["entries"][0][:q] == src["entries"][0][:q]
+    assert out["entries"][0][q + 48:] == src["entries"][0][q + 48:]
     for k in range(4):
         px = [n for c in b[17 + 288 * k:17 + 288 * (k + 1)] for n in (c >> 4, c & 15)]
-        assert list(out["entries"][1 + k][8:]) == [32 + v for v in px]
-    last = out["entries"][5][8:]
-    assert all(not 32 <= v < 48 for v in last)
-    assert [v for v, w in zip(last, src["entries"][5][8:]) if not 32 <= w < 48] == \
-        [w for w in src["entries"][5][8:] if not 32 <= w < 48]
+        assert list(out["entries"][1 + k][8:]) == [144 + v for v in px]
+    assert out["entries"][5] == src["entries"][5]
 
 
 @pytest.mark.skipif(not os.path.isdir(GAMES[1])
@@ -262,19 +261,19 @@ def test_synthetic_icon_libraries_match_reference(cbin, tmp_path):
 
 def test_icon_library_is_frua_cpic_shaped():
     """A flat TILE library with an id table (the block ids as they are), the
-    palette at 32..47 (the floor set's), then a raw frame per block: 255
-    where EGA 0 is, 32 + index elsewhere."""
+    palette at 144..159 (the floor set's), then a raw frame per block: 255
+    where EGA 0 is, 144 + index elsewhere."""
     rnd = random.Random(8)
     b = icon_block(rnd, 24, 3)
     lib = art_convert.parse(gbdaxart.icon_library([(7, b), (135, b)]))
     assert lib["tag"] == b"TILE" and lib["id_table"] == 1 and lib["count"] == 4
     t = lib["entries"][0]
     assert struct.unpack(">HHHHH", t) == (2, 7, 2, 135, 3)
-    assert struct.unpack_from(">HHH", lib["entries"][1]) == (5, 32, 16)
+    assert struct.unpack_from(">HHH", lib["entries"][1]) == (5, 144, 16)
     e = lib["entries"][2]
     assert struct.unpack_from(">Hhh", e) == (24, 0, 0) and e[6:8] == bytes([3, 0xc5])
     px = [n for c in b[17:] for n in (c >> 4, c & 15)]
-    assert list(e[8:]) == [255 if v == 0 else 32 + v for v in px]
+    assert list(e[8:]) == [255 if v == 0 else 144 + v for v in px]
 
 
 @pytest.mark.skipif(not os.path.isdir(GAMES[1]), reason="the games are not on this machine")

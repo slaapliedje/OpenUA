@@ -45,14 +45,16 @@ block, a 24 x 24 tile set (the 17-byte header, items = the tile count, 4
 bits a pixel), written as a set of FRUA's DungCom/WildCom: TEMPLATE is
 FRUA's own set of that kind (a TILE library: entry 0 the palette, CLUT
 32..255, then 24 x 24 tiles, raw, a byte a pixel), copied whole with the
-16 EGA colours put at CLUT 32..47 and tile k's pixels replaced by 32 +
-index, for every tile the block has; FRUA's tiles past those keep
-their pixels but a colour of 32..47, which becomes the template's
-nearest of 48 on (the first, by squared RGB distance). The orders agree: Death Knights'
+16 EGA colours put at CLUT 144..159 and tile k's pixels replaced by 144 +
+index, for every tile the block has. FRUA's floor tiles never use
+144..159 (it is where FRUA draws its MONSTERS' icons, which the games'
+own replace, --icons), so FRUA's tiles past the block's keep their
+colours, and a block of no tiles gives FRUA's set with the EGA colours
+for the icons. The orders agree: Death Knights'
 25 DUNGCOM and 38 WILDCOM tiles are FRUA's first 25 and 38 (FRUA, after
 the Dark Queen, adds a cursor; a table and a chair), and so are
 Champions' 25 DUNGCOM tiles; Champions' 35 WILDCOM tiles are laid out
-otherwise and are not this.
+otherwise: its wilderness is FRUA's set 1 with no tiles of the game's.
 
     python3 tools/gbdaxart.py DUNGCOM.DAX --combat SET1.CTL -o DUNG1120.CTL
 
@@ -65,10 +67,10 @@ LOAD_MONSTER's third operand, an NPC's its monster number). FRUA's CPIC.CTL
 is the same pair of ids in one flat TILE library, so the blocks go into
 one as FRUA's has them: entry 0 the id table, entry 1 the palette, then
 per block a raw frame (type 5, a byte a pixel), 255 (the transparent key)
-where the game masks colour 0 and 32 + index elsewhere. FRUA never
+where the game masks colour 0 and 144 + index elsewhere. FRUA never
 installs that palette: a fight's colours are its floor set's, CLUT
 32..255 (FRUA's icons are drawn in 144..255 of it), and the games' floors
-(combat_set) hold the 16 EGA colours at 32..47, so the icons are drawn
+(combat_set) hold the 16 EGA colours at 144..159, so the icons are drawn
 there and entry 1 says the same.
 
     python3 tools/gbdaxart.py CPIC1.DAX --icons -o CPIC.CTL
@@ -195,7 +197,8 @@ def library(blocks, shift=0, sprite=False):
     return _glib([table] + [picture(b, sprite) for _, b in blocks], b"GLIB", 1)
 
 
-ICON_BASE = BASE            # an icon's colours: the floor set's EGA, 32..47
+COMBAT_BASE = 144           # a fight's EGA colours: floor tiles and icons
+ICON_BASE = COMBAT_BASE
 ICON_CLEAR = 255            # FRUA's transparent pixel in a combat icon
 
 
@@ -244,24 +247,12 @@ def combat_set(block, template):
     out = bytearray(template)
     pal = t["offsets"][0]
     start, cnt = struct.unpack_from(">HH", template, pal + 2)
-    if template[pal + 7] & 15 != 8 or start > BASE or start + cnt < BASE + 16:
+    if (template[pal + 7] & 15 != 8 or start > COMBAT_BASE
+            or start + cnt < COMBAT_BASE + 16):
         raise DaxArtError("the template's entry 0 is not its palette")
     for i, c in enumerate(EGA):
-        q = pal + 8 + 3 * (BASE + i - start)
+        q = pal + 8 + 3 * (COMBAT_BASE + i - start)
         out[q:q + 3] = bytes(c)
-    old = {i: template[pal + 8 + 3 * (i - start):pal + 11 + 3 * (i - start)]
-           for i in range(start, start + cnt)}
-    near = {}
-    for v in range(BASE, BASE + 16):
-        near[v] = min((j for j in old if j >= BASE + 16),
-                      key=lambda j: (sum((x - y) ** 2 for x, y in zip(old[j], old[v])), j))
-    for k in range(n, t["count"] - 1):
-        e = t["offsets"][k + 1]
-        if template[e + 7] & 15 != 0:
-            continue
-        for i in range(e + 8, t["offsets"][k + 2]):
-            if out[i] in near:
-                out[i] = near[out[i]]
     for k in range(n):
         e = t["offsets"][k + 1]
         if (t["offsets"][k + 2] - e < 8 + TILE * TILE
@@ -271,7 +262,7 @@ def combat_set(block, template):
         src = block[17 + k * TILE * TILE // 2:]
         for i in range(TILE * TILE):
             b = src[i >> 1]
-            out[e + 8 + i] = BASE + (b & 15 if i & 1 else b >> 4)
+            out[e + 8 + i] = COMBAT_BASE + (b & 15 if i & 1 else b >> 4)
     return bytes(out)
 
 
