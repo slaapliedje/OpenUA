@@ -56,6 +56,23 @@ otherwise and are not this.
 
     python3 tools/gbdaxart.py DUNGCOM.DAX --combat SET1.CTL -o DUNG1120.CTL
 
+THE MONSTERS' COMBAT ICONS (--icons) are CPIC<n>.DAX: a block is one plain
+frame (the 17-byte header, items 1, 4 bits a pixel), 24 or 48 pixels each
+way (Death Knights' block 0 is 40 wide, two are 25 rows), block n the
+monster ready and n + 128 attacking, as the games load them (COAB
+chead_cbody_comspr_icon: LoadIcons(block, block + 0x80); the picture is
+LOAD_MONSTER's third operand, an NPC's its monster number). FRUA's CPIC.CTL
+is the same pair of ids in one flat TILE library, so the blocks go into
+one as FRUA's has them: entry 0 the id table, entry 1 the palette, then
+per block a raw frame (type 5, a byte a pixel), 255 (the transparent key)
+where the game masks colour 0 and 32 + index elsewhere. FRUA never
+installs that palette: a fight's colours are its floor set's, CLUT
+32..255 (FRUA's icons are drawn in 144..255 of it), and the games' floors
+(combat_set) hold the 16 EGA colours at 32..47, so the icons are drawn
+there and entry 1 says the same.
+
+    python3 tools/gbdaxart.py CPIC1.DAX --icons -o CPIC.CTL
+
 The game data is the user's own; nothing here ships any.
 """
 import struct
@@ -178,6 +195,38 @@ def library(blocks, shift=0, sprite=False):
     return _glib([table] + [picture(b, sprite) for _, b in blocks], b"GLIB", 1)
 
 
+ICON_BASE = BASE            # an icon's colours: the floor set's EGA, 32..47
+ICON_CLEAR = 255            # FRUA's transparent pixel in a combat icon
+
+
+def icon_entry(block):
+    """One CPIC block as a raw type-5 frame (the docstring)."""
+    if len(block) < 17:
+        raise DaxArtError("an empty block")
+    h, w8 = struct.unpack_from("<HH", block, 0)
+    if block[8] != 1 or not (h and w8) or len(block) != 17 + h * w8 * 4:
+        raise DaxArtError("not an icon block")
+    px = bytearray()
+    for b in block[17:]:
+        for v in (b >> 4, b & 15):
+            px.append(ICON_CLEAR if v == 0 else ICON_BASE + v)
+    return struct.pack(">Hhh", h, 0, 0) + bytes([w8, 0xc5]) + bytes(px)
+
+
+def icon_library(blocks):
+    """[(id, block)] -> FRUA's CPIC.CTL shape, the blocks it reads in order."""
+    ents, ids = [], []
+    for i, b in blocks:
+        try:
+            ents.append(icon_entry(b))
+        except DaxArtError:
+            continue
+        ids.append(i)
+    table = struct.pack(">H", len(ids)) + b"".join(
+        struct.pack(">HH", i, k + 2) for k, i in enumerate(ids))
+    return _glib([table, palette_entry(ICON_BASE)] + ents, b"TILE", 1)
+
+
 TILE = 24                   # a combat tile's side
 
 
@@ -255,6 +304,13 @@ def main(argv):
         with open(out, "wb") as fh:
             fh.write(combat_set(blk, tmpl))
         print("%s: %d tiles" % (out, blk[8]))
+        return 0
+    if "--icons" in argv:
+        with open(argv[0], "rb") as fh:
+            blocks = sorted(ecl.dax_blocks(fh.read()).items())
+        with open(out, "wb") as fh:
+            fh.write(icon_library(blocks))
+        print("%s: %d blocks" % (out, len(blocks)))
         return 0
     shift = int(argv[argv.index("--shift") + 1]) if "--shift" in argv else 0
     blocks = archive_blocks([a for a in argv[:argv.index("-o")]

@@ -331,6 +331,94 @@ long gbda_head(const unsigned *id, const long *size, unsigned n, unsigned shift,
 	return w.n;
 }
 
+/* gbdaxart.icon_entry: one CPIC block as a raw type-5 frame, 255 where
+ * the game masks colour 0, 32 + index elsewhere: a fight's colours are its
+ * floor set's (FRUA never installs the icon library's palette), and the
+ * games' floors (gbda_combat) hold the EGA colours at 32..47. */
+#define IBASE  BASE
+#define ICLEAR 255
+
+long gbda_icon(const unsigned char *block, long len,
+               unsigned char *out, long max)
+{
+	unsigned h, w8;
+	long     n, i;
+	wbuf     w;
+
+	if (block == NULL || len < 17)
+		return GBDA_EFRAME;
+	h = block[0] | (unsigned)block[1] << 8;
+	w8 = block[2] | (unsigned)block[3] << 8;
+	n = (long)h * w8 * 4;
+	if (block[8] != 1 || h == 0 || w8 == 0 || w8 > 255 || len != 17 + n)
+		return GBDA_EFRAME;
+	if (out == NULL)
+		return 8 + 2 * n;
+	if (8 + 2 * n > max)
+		return GBDA_EROOM;
+	w.out = out, w.max = max, w.n = 0;
+	put16(&w, h);
+	put16(&w, 0);
+	put16(&w, 0);
+	put(&w, (unsigned char)w8);
+	put(&w, 0xc5);
+	for (i = 0; i < n; i++) {
+		unsigned char b = block[17 + i];
+
+		put(&w, (b >> 4) ? (unsigned char)(IBASE + (b >> 4)) : ICLEAR);
+		put(&w, (b & 15) ? (unsigned char)(IBASE + (b & 15)) : ICLEAR);
+	}
+	return w.n;
+}
+
+/* gbdaxart.icon_library's head: the flat TILE GLIB's header and offsets,
+ * entry 0 the id table (id[k] against entry k + 2), entry 1 the palette
+ * (the EGA colours at CLUT 32..47). The icons follow in order. */
+long gbda_icon_head(const unsigned *id, const long *size, unsigned n,
+                    unsigned char *out)
+{
+	wbuf     w;
+	long     off, tab = 2 + 4L * n, pal = 8 + 48;
+	unsigned k;
+
+	w.out = out, w.max = 0x7fffffffL, w.n = 0;
+	put(&w, 'G'); put(&w, 'L'); put(&w, 'I'); put(&w, 'B');
+	off = GBDA_HDR + 4L * (n + 3) + tab + pal;
+	for (k = 0; k < n; k++)
+		off += size[k];
+	put32(&w, (unsigned long)off);
+	put16(&w, n + 2);
+	put(&w, 0);
+	put(&w, 1);                             /* an id table */
+	put(&w, 'T'); put(&w, 'I'); put(&w, 'L'); put(&w, 'E');
+	off = GBDA_HDR + 4L * (n + 3);
+	put32(&w, (unsigned long)off);
+	off += tab;
+	put32(&w, (unsigned long)off);
+	off += pal;
+	for (k = 0; k < n; k++) {
+		put32(&w, (unsigned long)off);
+		off += size[k];
+	}
+	put32(&w, (unsigned long)off);
+	put16(&w, n);
+	for (k = 0; k < n; k++) {
+		put16(&w, id[k]);
+		put16(&w, k + 2);
+	}
+	put16(&w, 5);                           /* the palette */
+	put16(&w, IBASE);
+	put16(&w, 16);
+	put(&w, 0);
+	put(&w, 0xc8);
+	for (k = 0; k < 16; k++) {
+		put(&w, k_ega[k][0]);
+		put(&w, k_ega[k][1]);
+		put(&w, k_ega[k][2]);
+	}
+	return w.n;
+}
+
 static unsigned long be32(const unsigned char *p)
 {
 	return (unsigned long)p[0] << 24 | (unsigned long)p[1] << 16

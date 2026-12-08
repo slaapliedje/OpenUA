@@ -46,4 +46,20 @@ long gbda_combat(const unsigned char *block, long len,
 long gbda_head(const unsigned *id, const long *size, unsigned n, unsigned shift,
                unsigned char *out);
 
+/* A monster's combat icon (gbdaxart.icon_entry): one CPIC<n>.DAX block,
+ * a plain frame, as a raw frame entry of FRUA's CPIC.CTL, 255 (clear)
+ * where the pixel is EGA 0 and 32 + index elsewhere (the floor set's EGA
+ * colours: FRUA draws a fight in its floor set's palette). Its size, or a
+ * GBDA_E code; `out` NULL with max 0 only measures. */
+long gbda_icon(const unsigned char *block, long len,
+               unsigned char *out, long max);
+
+/* The icon library's head (gbdaxart.icon_library): the GLIB header and
+ * offsets for `n` icons of sizes `size[]`, entry 0 the id table (`id[k]`
+ * against entry k + 2), entry 1 the EGA colours at CLUT 32..47; the
+ * icons follow in order. `out` needs GBDA_HDR + 4 * (n + 3) + 2 + 4 * n
+ * + 56. Returns the bytes written. */
+long gbda_icon_head(const unsigned *id, const long *size, unsigned n,
+                    unsigned char *out);
+
 #endif

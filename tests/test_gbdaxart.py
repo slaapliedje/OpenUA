@@ -234,3 +234,55 @@ def test_real_combat_sets_match_reference(cbin, tmp_path):
                            check=True, capture_output=True, text=True).stdout.strip()
         assert not r.startswith("ERR"), r
         assert (tmp_path / "O.CTL").read_bytes() == want, (kind, game)
+
+
+def icon_block(rnd, h, w8):
+    return struct.pack("<HHHHB", h, w8, 0, 0, 1) + bytes(8) + bytes(
+        rnd.choice((0, 0, rnd.randrange(256))) for _ in range(h * w8 * 4))
+
+
+def c_icons(cbin, tmp_path, data):
+    (tmp_path / "I.DAX").write_bytes(data)
+    r = subprocess.run([cbin, str(tmp_path / "O.CTL"), "icons", str(tmp_path / "I.DAX")],
+                       check=True, capture_output=True, text=True).stdout.strip()
+    assert not r.startswith("ERR"), r
+    return (tmp_path / "O.CTL").read_bytes()
+
+
+def test_synthetic_icon_libraries_match_reference(cbin, tmp_path):
+    """Every shape the games have (24 or 48 a side, 40 wide, 25 rows), a
+    block that is no icon left out of both."""
+    rnd = random.Random(3)
+    blocks = [(0, icon_block(rnd, 24, 5)), (1, icon_block(rnd, 24, 3)),
+              (2, icon_block(rnd, 48, 6)), (11, icon_block(rnd, 48, 3)),
+              (45, icon_block(rnd, 25, 3)), (60, b"\x01" + bytes(40)),
+              (128, icon_block(rnd, 24, 5)), (129, icon_block(rnd, 24, 3))]
+    assert c_icons(cbin, tmp_path, dax(blocks)) == gbdaxart.icon_library(blocks)
+
+
+def test_icon_library_is_frua_cpic_shaped():
+    """A flat TILE library with an id table (the block ids as they are), the
+    palette at 32..47 (the floor set's), then a raw frame per block: 255
+    where EGA 0 is, 32 + index elsewhere."""
+    rnd = random.Random(8)
+    b = icon_block(rnd, 24, 3)
+    lib = art_convert.parse(gbdaxart.icon_library([(7, b), (135, b)]))
+    assert lib["tag"] == b"TILE" and lib["id_table"] == 1 and lib["count"] == 4
+    t = lib["entries"][0]
+    assert struct.unpack(">HHHHH", t) == (2, 7, 2, 135, 3)
+    assert struct.unpack_from(">HHH", lib["entries"][1]) == (5, 32, 16)
+    e = lib["entries"][2]
+    assert struct.unpack_from(">Hhh", e) == (24, 0, 0) and e[6:8] == bytes([3, 0xc5])
+    px = [n for c in b[17:] for n in (c >> 4, c & 15)]
+    assert list(e[8:]) == [255 if v == 0 else 32 + v for v in px]
+
+
+@pytest.mark.skipif(not os.path.isdir(GAMES[1]), reason="the games are not on this machine")
+def test_real_icon_libraries_match_reference(cbin, tmp_path):
+    files = sorted(glob.glob(os.path.join(GAMES[0], "CPIC?.DAX"))) + \
+        [os.path.join(GAMES[1], "CPIC1.DAX")]
+    for f in files:
+        data = open(f, "rb").read()
+        want = gbdaxart.icon_library(sorted(ecl.dax_blocks(data).items()))
+        assert c_icons(cbin, tmp_path, data) == want, f
+        assert art_convert.parse(want)["count"] > 40, f

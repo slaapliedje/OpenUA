@@ -13,6 +13,11 @@
  *   gbdaxart_host <OUT> combat <file.DAX> <TEMPLATE>
  *
  * writes gbda_combat of the archive's block 1 over the template set.
+ *
+ *   gbdaxart_host <OUT> icons <file.DAX>
+ *
+ * writes the icon library of the archive's blocks in id order: the ones
+ * gbda_icon reads, gbda_icon_head first.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,6 +60,50 @@ int main(int argc, char **argv)
 		fwrite(out, 1, (size_t)m, o);
 		fclose(o);
 		printf("%ld\n", m);
+		return 0;
+	}
+	if (argc == 4 && strcmp(argv[2], "icons") == 0) {
+		static unsigned char out[1 << 16];
+		unsigned char ids[256];
+		int c, b;
+
+		if ((fh = fopen(argv[3], "rb")) == NULL)
+			return 2;
+		dl[0] = (long)fread(d[0], 1, sizeof d[0], fh);
+		fclose(fh);
+		c = gbdax_ids(d[0], dl[0], ids, 256);
+		for (b = 0; b < 256; b++) {             /* id order */
+			long len, m;
+
+			for (i = 0; i < c && ids[i] != b; i++)
+				;
+			if (i == c)
+				continue;
+			len = gbdax_block(d[0], dl[0], b, blk, (long)sizeof blk);
+			m = gbda_icon(blk, len, NULL, 0);
+			if (m < 0)
+				continue;
+			id[n] = (unsigned)b;
+			size[n++] = m;
+		}
+		if ((o = fopen(argv[1], "wb")) == NULL)
+			return 2;
+		total = gbda_icon_head(id, size, n, pic);
+		fwrite(pic, 1, (size_t)total, o);
+		for (k = 0; k < n; k++) {
+			long len = gbdax_block(d[0], dl[0], (int)id[k], blk, (long)sizeof blk);
+			long m = gbda_icon(blk, len, out, (long)sizeof out);
+
+			if (m != size[k]) {
+				printf("ERR %ld %u\n", m, id[k]);
+				fclose(o);
+				return 0;
+			}
+			fwrite(out, 1, (size_t)m, o);
+			total += m;
+		}
+		fclose(o);
+		printf("%ld\n", total);
 		return 0;
 	}
 	if (argc < 4 || nf > 8)
