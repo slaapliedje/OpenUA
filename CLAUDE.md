@@ -433,9 +433,12 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   FRUA's 248/249, which l579e would look for in BIGPIX
   (`gbs_bigpic_is_games`). Not yet: the mark is FRUA's glyph, not
   Champions' square; fights use the game's own floor
-  (FRUA set 120, DUNG1120/WILD1120.CTL built into the design by
+  (FRUA set 121, DUNG1121/WILD1121.CTL built into the design by
   gbda_combat from DUNGCOM/WILDCOM.DAX over FRUA's set 1, reference
-  gbdaxart.py combat_set): WILDCOM and FRUA's outdoor field whenever
+  gbdaxart.py combat_set; the game's EGA colours at CLUT 144..159,
+  which no FRUA floor tile uses; set 120 held them at 32..47, where
+  FRUA's own tiles are drawn, and a set the engine finds is used as
+  it is): WILDCOM and FRUA's outdoor field whenever
   0x4be6 is clear (the overland, Gargath), DUNGCOM in a dungeon;
   Champions' WILDCOM order is not FRUA's, so it fights outdoors on
   FRUA's set 1. Allies come in the monster record (side byte 0, NPC
@@ -446,15 +449,16 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   DQK.EXE 0x29b32 and Death Knights' GAME.OVR 0x237de do; Champions
   has none); a led ally is the player's to command, and Death Knights
   shows "Using leadership ability" / "X leads Y." (`gbs_leadership`).
-  Death Knights' fights draw its own monster icons: CPIC1.DAX built into
+  Their fights draw their own monster icons: CPIC<n>.DAX built into
   the design as CPIC.ctl (gbda_icon, reference gbdaxart.py
   icon_library; block n ready, n + 128 attacking, FRUA's own pair of
-  ids), and jt56 shows the picture LOAD_MONSTER's third operand named
+  ids); Champions' CPIC2/3 (by game area, the running script's ECL
+  file) as CPID.ctl/CPIE.ctl, which jt56 names (`gbs_icon_letter`).
+  jt56 shows the picture LOAD_MONSTER's third operand named
   (`gbs_icon_of`; not always the monster number), an NPC the game's
   monster number. FRUA never installs CPIC's palette: a fight is drawn
   in its FLOOR set's (CLUT 32..255, FRUA's icons in 144..255), so the
-  icons use the games' floor EGA at 32..47. Not yet: Champions (CPIC1..3
-  by game area) still fights with FRUA's icons.
+  icons use the games' floor EGA at 144..159.
   A save on the overland keeps the last DUNGEON square in its trailer
   and the overland one in 0x4bc3/0x4bc4, in DOS too (its saves C and G);
   the port's of C writes the same square. A PRINT carries on at the pen with nothing between
