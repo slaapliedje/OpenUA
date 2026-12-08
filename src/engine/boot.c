@@ -17949,6 +17949,7 @@ static short       jt354(void)                          { PROBE("jt354"); return
 static void        jt365(void);                                                               /* CODE 8+0x7238 — full lift below jt129 */
 static void        port_new_design_rules(const char *dsn);
 static unsigned char gbs_combat_backdrop(unsigned char lib_id);
+static unsigned char gbs1_wild_fight(void);
 static char        g_gbs_rules_again;
 /* JT[358] (CODE 8+0x6e4a) — read the game counter byte g_a5_-10374
  * (shown in the status line via jt367; gated by jt273). */
@@ -56735,9 +56736,16 @@ static void l3f24(void)
 	unsigned char *gs = (unsigned char *)(uintptr_t)g_a5_long(-28006);
 	unsigned char  lib_id = 1;          /* fp@(-1) */
 
+	unsigned char  wild = gbs1_wild_fight();  /* PORT: a Gold Box wild fight */
+
 	PROBE("L3f24");
 
-	if (gs[34] != 0) {                                 /* outdoor combat */
+	if (wild != 0) {
+		/* PORT: Champions' or Death Knights' fight outside a dungeon,
+		 * on the wilderness floor and field (l3ef6), the walk's mode
+		 * left as it is */
+		jt54(ua_strs_at(0x44e6) /* "WildCom1" */, (short)wild, 0);
+	} else if (gs[34] != 0) {                                 /* outdoor combat */
 		unsigned char *ds = (unsigned char *)(uintptr_t)
 		    ((long)(signed char)g_a5_byte(-18475) + g_a5_long(-12300));
 		lib_id = ds[12];
@@ -56778,7 +56786,7 @@ static void l3f24(void)
 	}
 
 	gs = (unsigned char *)(uintptr_t)g_a5_long(-28006);
-	if (gs[34] != 0)
+	if (gs[34] != 0 && wild == 0)
 		l3540();
 	else
 		l3ef6();
@@ -113021,11 +113029,102 @@ done:
 		DisposePtr((Ptr)buf);
 }
 
+/* Champions' and Death Knights' combat floors: DUNGCOM.DAX's (WILDCOM.DAX's)
+ * one block of 24 x 24 tiles over FRUA's own DungCom (WildCom) set 1
+ * (gbda_combat, reference gbdaxart.py combat_set), written once into the
+ * design as set 120, DUNG1120.CTL (WILD1120.CTL), the per-set override
+ * l33ac looks for. Both games' DUNGCOM tiles are FRUA's first 25 in its
+ * order and Death Knights' WILDCOM tiles its first 38; Champions' 35
+ * WILDCOM tiles are laid out otherwise, so it fights outdoors on FRUA's
+ * set 1. A set that cannot be made stays FRUA's. 1 when the set is there. */
+#define GBS1_COMBAT_SET 120
+static signed char g_gbs1_combat_made[2];   /* 0 not tried, 1 made, -1 failed */
+
+static int gbs1_combat_set(int wild)
+{
+	static const char *const dax_name[2] = { "DUNGCOM.DAX", "WILDCOM.DAX" };
+	static const char *const lib_name[2] = { "DUNGCOM.CTL", "WILDCOM.CTL" };
+	static const char *const set_name[2] = { "DUNG1120.CTL", "WILD1120.CTL" };
+	unsigned char *tmpl = NULL, *out = NULL, *blk = NULL;
+	char           path[210];
+	short          refnum;
+	long           tl, bl, ol = -1, ix = -1;
+	unsigned       ids, i;
+
+	if (g_gbs1_combat_made[wild])
+		return g_gbs1_combat_made[wild] > 0;
+	g_gbs1_combat_made[wild] = -1;
+	if (wild && g_gbs_dialect != ECL_GEN1_DOK)
+		return 0;                       /* Champions' order is not FRUA's */
+	path[0] = 0;
+	jt431(path, &g_a5_31336);
+	jt431(path, set_name[wild]);
+	refnum = jt398(path, 0);
+	if (refnum >= 0) {
+		jt411(refnum);
+		g_gbs1_combat_made[wild] = 1;   /* there already */
+		return 1;
+	}
+	tmpl = (unsigned char *)NewPtr(0x40000L);
+	out = (unsigned char *)NewPtr(0x10000L);
+	blk = (unsigned char *)NewPtr(0x10000L);
+	if (tmpl == NULL || out == NULL || blk == NULL)
+		goto done;
+	bl = gbs_dax_file_block(dax_name[wild], 1, blk, 0x10000L);
+	tl = dax_side(lib_name[wild], NULL, tmpl, 0x40000L);    /* FRUA's own */
+	if (bl <= 0 || tl < 32 || memcmp(tmpl, "GLIB", 4) != 0)
+		goto done;
+	{
+		/* the library's set 1, by its id table (entry 0) */
+		unsigned long t0 = gbs_be32(tmpl + 16), t1 = gbs_be32(tmpl + 20);
+
+		if (t1 > (unsigned long)tl || t0 + 2 > t1)
+			goto done;
+		ids = (unsigned)tmpl[t0] << 8 | tmpl[t0 + 1];
+		for (i = 0; i < ids && t0 + 2 + 4UL * (i + 1) <= t1; i++)
+			if ((tmpl[t0 + 2 + 4 * i] << 8 | tmpl[t0 + 3 + 4 * i]) == 1)
+				ix = tmpl[t0 + 4 + 4 * i] << 8 | tmpl[t0 + 5 + 4 * i];
+	}
+	if (ix < 1 || 16 + 4 * (ix + 1) + 4 > tl)
+		goto done;
+	{
+		unsigned long a = gbs_be32(tmpl + 16 + 4 * ix);
+		unsigned long b = gbs_be32(tmpl + 20 + 4 * ix);
+
+		if (b > (unsigned long)tl || a >= b || b - a > 0x10000UL)
+			goto done;
+		ol = gbda_combat(blk, bl, tmpl + a, (long)(b - a), out, 0x10000L);
+	}
+	if (ol > 0 && gbs_write_file(path, out, ol)) {
+		dbg_file_str("gbs: combat floor written: ", set_name[wild]);
+		g_gbs1_combat_made[wild] = 1;
+	}
+done:
+	if (tmpl != NULL) DisposePtr((Ptr)tmpl);
+	if (out != NULL) DisposePtr((Ptr)out);
+	if (blk != NULL) DisposePtr((Ptr)blk);
+	return g_gbs1_combat_made[wild] > 0;
+}
+
+/* A fight in Champions' or Death Knights' area outside a dungeon (cell
+ * 0x4be6 clear: the overland, Gargath's square) is on the wilderness
+ * floor, as the games choose (COAB SetupGroundTiles: inDungeon). The
+ * WildCom set to load, or 0 when the fight is not such. */
+static unsigned char gbs1_wild_fight(void)
+{
+	if (!g_gbs_active || (g_gbs_dialect != ECL_GEN1 && g_gbs_dialect != ECL_GEN1_DOK)
+	 || ecl_peek(&g_gbs_vm, GBS1_CELL_DUNGEON) != 0)
+		return 0;
+	return gbs1_combat_set(1) ? (unsigned char)GBS1_COMBAT_SET : 1;
+}
+
 static unsigned char gbs_combat_backdrop(unsigned char lib_id)
 {
 	char  path[210], name[16];
 	short refnum;
 
+	if (g_gbs_active && (g_gbs_dialect == ECL_GEN1 || g_gbs_dialect == ECL_GEN1_DOK))
+		return gbs1_combat_set(0) ? (unsigned char)GBS1_COMBAT_SET : lib_id;
 	if (!g_gbs_active || g_gbs_dialect != ECL_GEN2 || g_gbs_backdrop == 0
 	 || g_gbs_backdrop > 99)
 		return lib_id;
