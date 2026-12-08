@@ -285,3 +285,27 @@ def test_real_icon_libraries_match_reference(cbin, tmp_path):
         want = gbdaxart.icon_library(sorted(ecl.dax_blocks(data).items()))
         assert c_icons(cbin, tmp_path, data) == want, f
         assert art_convert.parse(want)["count"] > 40, f
+
+
+def test_combat_set_needs_the_palette_to_reach_159(cbin, tmp_path):
+    """The template's palette must hold 144..159: to 159 it is a set, one
+    short is refused by both."""
+    rnd = random.Random(9)
+    b = tile_block(rnd, 2)
+    for cnt, ok in ((128, True), (127, False)):
+        pal = struct.pack(">HHH", 1, 32, cnt) + bytes([0, 0xc8]) + bytes(3 * cnt)
+        tiles = [struct.pack(">Hhh", 24, 0, 0) + bytes([3, 0xc0]) + bytes(576)
+                 for _ in range(3)]
+        t = gbdaxart._glib([pal] + tiles, b"TILE")
+        (tmp_path / "C.DAX").write_bytes(dax([(1, b)]))
+        (tmp_path / "T.CTL").write_bytes(t)
+        r = subprocess.run([cbin, str(tmp_path / "O.CTL"), "combat",
+                            str(tmp_path / "C.DAX"), str(tmp_path / "T.CTL")],
+                           check=True, capture_output=True, text=True).stdout.strip()
+        if ok:
+            assert not r.startswith("ERR") and \
+                (tmp_path / "O.CTL").read_bytes() == gbdaxart.combat_set(b, t)
+        else:
+            assert r.startswith("ERR")
+            with pytest.raises(gbdaxart.DaxArtError):
+                gbdaxart.combat_set(b, t)
