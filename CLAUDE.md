@@ -432,9 +432,10 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   and searchLocation first (COAB sub_29677). Champions' 120/121 are
   FRUA's 248/249, which l579e would look for in BIGPIX
   (`gbs_bigpic_is_games`). Not yet: the mark is FRUA's glyph, not
-  Champions' square; fights there use the dungeon floor, not WILDCOM;
-  saving on the overland writes the dungeon square (the cells carry the
-  overland one). A PRINT carries on at the pen with nothing between
+  Champions' square; fights there use the dungeon floor, not WILDCOM.
+  A save on the overland keeps the last DUNGEON square in its trailer
+  and the overland one in 0x4bc3/0x4bc4, in DOS too (its saves C and G);
+  the port's of C writes the same square. A PRINT carries on at the pen with nothing between
   (COAB press_any_key; all three games' scripts carry their own spaces,
   "S" "HE" is SHE): the port used to put a space between PRINTs. Their
   SAVES load: SAVGAMx.DAT (Champions) / .PTY (Death Knights) in SAVE,
