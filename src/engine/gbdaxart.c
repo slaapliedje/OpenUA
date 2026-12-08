@@ -357,7 +357,7 @@ long gbda_combat(const unsigned char *block, long len,
 	if (tlen < GBDA_HDR || memcmp(tmpl, "GLIB", 4) != 0)
 		return GBDA_EFRAME;
 	cnt = (unsigned)tmpl[8] << 8 | tmpl[9];
-	if (cnt < n + 1 || cnt > 255 || GBDA_HDR + 4L * (cnt + 1) > tlen)
+	if (cnt < n + 1 || cnt > 255 || GBDA_HDR + 4L * (long)(cnt + 1) > tlen)
 		return GBDA_EFRAME;
 	for (k = 0; k <= cnt; k++) {
 		off[k] = be32(tmpl + GBDA_HDR + 4 * k);
@@ -391,7 +391,7 @@ long gbda_combat(const unsigned char *block, long len,
 				bd = dd;
 			}
 		}
-		near[v] = (unsigned char)(best < 0 ? BASE + v : best);
+		near[v] = (unsigned char)(best < 0 ? (long)(BASE + v) : best);
 	}
 	for (v = 0; v < 16; v++)
 		memcpy(out + pal + 8 + 3 * (BASE + v - start), k_ega[v], 3);
