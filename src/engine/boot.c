@@ -55664,6 +55664,16 @@ static unsigned char l5392(long member)
 	short base, bonus, roll;
 
 	PROBE("L5392");
+	if (g_rules->leadership) {
+		/* a knight leads by his order (DQK.EXE 0x29ab0, Death Knights'
+		 * GAME.OVR 0x23734): Crown 20, Sword 40, Rose 80 */
+		switch (KRYNN_ORDER(m)) {
+		case 1:  base = 20; break;
+		case 2:  base = 40; break;
+		case 3:  base = 80; break;
+		default: base = 0;  break;
+		}
+	} else
 	switch ((short)jt40((void *)(uintptr_t)member, (short)3)) {   /* JT[3] @0x53ac */
 	case 1:  base = 20; break;
 	case 2:  base = 40; break;
@@ -55682,9 +55692,15 @@ static unsigned char l5392(long member)
  * (rec[94]==0) controller `m` with a positive JT[40](m,3) score, walk the ACTIVE
  * bit7 class-0 HD>3 (rec[115]>3) monsters and, on a successful l5392(m) control
  * save, deactivate them (clear rec[383]).  Faithful 1:1 lift of L5434. */
+static void gbs_leadership(const unsigned char *leader,
+                           const unsigned char *follower);
+static void gbs_leadership_end(void);
 static void jt542(void)
 {
 	unsigned char *node, *m;
+	/* FRUA's leader is a paladin (class slot 3); the Krynn games' a
+	 * knight (slot 1 in their rules), DQK.EXE 0x29b32 */
+	short          lead = g_rules->leadership ? 1 : 3;
 
 	PROBE("jt542");
 	for (node = (unsigned char *)(uintptr_t)g_a5_long(-27928);
@@ -55698,17 +55714,20 @@ static void jt542(void)
 	for (m = (unsigned char *)(uintptr_t)g_a5_long(-27928);
 	     m != NULL; m = *(unsigned char **)m) {
 		if (m[95] != 0 || (m[147] & 0x80)
-		 || jt40((void *)(uintptr_t)m, (short)3) == 0 || m[94] != 0)
+		 || jt40((void *)(uintptr_t)m, lead) == 0 || m[94] != 0)
 			continue;
 		for (node = (unsigned char *)(uintptr_t)g_a5_long(-27928);
 		     node != NULL; node = *(unsigned char **)node) {
 			if (node[95] != 0 || !(node[147] & 0x80)
 			 || node[383] == 0 || node[94] != 0 || node[115] <= 3)
 				continue;
-			if (l5392((long)(uintptr_t)m) != 0)
+			if (l5392((long)(uintptr_t)m) != 0) {
+				gbs_leadership(m, node);    /* Death Knights says so */
 				node[383] = 0;
+			}
 		}
 	}
+	gbs_leadership_end();
 }
 
 /* JT[27] (CODE 6+0x1c92) — the Dexterity (rec[119]) action-point
@@ -113110,6 +113129,57 @@ done:
  * 0x4be6 clear: the overland, Gargath's square) is on the wilderness
  * floor, as the games choose (COAB SetupGroundTiles: inDungeon). The
  * WildCom set to load, or 0 when the fight is not such. */
+/* Death Knights' leadership screen (GAME.OVR 0x237de, run as a fight
+ * begins): the frame cleared, "Using leadership ability" in magenta on
+ * its first row, then a white "<knight> leads <ally>." from the third for
+ * each ally a knight took command of (jt542, l5392), and Press Return
+ * once at the end. The Dark Queen leads the same way and says nothing. */
+static unsigned char g_gbs_lead_row;
+
+static void gbs_lead_line(const char *t, short row, short ink)
+{
+	char  buf[48];
+	short i;
+
+	for (i = 0; t[i] && i < (short)sizeof buf - 1; i++)
+		buf[i] = (char)(t[i] >= 'a' && t[i] <= 'z' ? t[i] - 32 : t[i]);
+	buf[i] = 0;
+	g_a5_byte(-27911) = (unsigned char)row;
+	g_a5_byte(-27912) = 1;
+	g_a5_byte(-27981) = 1;
+	jt96(1, row, 38, 22, ink, 0, 0, (long)(uintptr_t)buf, row);
+	g_a5_byte(-27981) = 0;
+}
+
+static void gbs_leadership(const unsigned char *leader,
+                           const unsigned char *follower)
+{
+	char line[48];
+
+	if (!g_gbs_active || g_gbs_dialect != ECL_GEN1_DOK)
+		return;
+	if (g_gbs_lead_row == 0) {
+		port_event_tail_show();
+		jt103(1, 1, 38, 22);
+		gbs_lead_line("  Using leadership ability", 1, 13);
+		g_gbs_lead_row = 3;
+	}
+	snprintf(line, sizeof line, "%.15s leads %.15s.",
+	         (const char *)leader + 96, (const char *)follower + 96);
+	gbs_lead_line(line, g_gbs_lead_row, 15);
+	if (g_gbs_lead_row < 21)
+		g_gbs_lead_row++;
+	jt176();
+}
+
+static void gbs_leadership_end(void)
+{
+	if (g_gbs_lead_row == 0)
+		return;
+	g_gbs_lead_row = 0;
+	l1806(0);
+}
+
 static unsigned char gbs1_wild_fight(void)
 {
 	if (!g_gbs_active || (g_gbs_dialect != ECL_GEN1 && g_gbs_dialect != ECL_GEN1_DOK)

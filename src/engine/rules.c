@@ -177,7 +177,8 @@ static void kind_list(const unsigned char *race_kinds, int races, int stride,
 }
 
 /* The ruleset of tables `k->t` holds, named `name`. */
-static const ruleset_t *krynn_ruleset(krynn_rules *k, const char *name)
+static const ruleset_t *krynn_ruleset(krynn_rules *k, const char *name,
+                                      int leadership)
 {
 	int i;
 
@@ -243,6 +244,7 @@ static const ruleset_t *krynn_ruleset(krynn_rules *k, const char *name)
 		.default_race     = 6,         /* human */
 		.prog             = dqk_prog,
 		.knights          = 1,
+		.leadership       = (unsigned char)leadership,
 		.coin             = k->t.money_name[0],
 		.sheet_kind       = k->sheet_kind,
 		.god_name         = k->god_name,
@@ -266,7 +268,7 @@ const ruleset_t *rules_load_dqk(short refnum)
 		return NULL;
 	}
 	dbg_log("rules: Dark Queen of Krynn's read from DQK.EXE");
-	return krynn_ruleset(&s_dqk, "Dark Queen of Krynn");
+	return krynn_ruleset(&s_dqk, "Dark Queen of Krynn", 1);
 }
 
 /* Champions' or Death Knights': START.EXE read whole and unpacked into a
@@ -309,7 +311,8 @@ const ruleset_t *rules_load_dax(short start, short ovr)
 	dbg_log(game == GBR_COK ? "rules: Champions of Krynn's read from START.EXE"
 	                        : "rules: Death Knights of Krynn's read from START.EXE");
 	return krynn_ruleset(&s_dax, game == GBR_COK ? "Champions of Krynn"
-	                                             : "Death Knights of Krynn");
+	                                             : "Death Knights of Krynn",
+	                     game != GBR_COK);
 }
 
 /* A design's own, from its RULES.DAT (tools/rules.py compiles it). The
@@ -423,6 +426,7 @@ const ruleset_t *rules_load_file(short refnum)
 		.prog             = (s_rlf.sel_slot[0] != 255 || s_rlf.sel_slot[1] != 255
 		                     || s_rlf.sel_slot[2] != 255) ? file_prog : NULL,
 		.knights          = (s_rlf.flags & RLF_FLAG_KNIGHTS) != 0,
+		.leadership       = (s_rlf.flags & RLF_FLAG_KNIGHTS) != 0,
 		.coin             = s_rlf.coin,
 		.sheet_kind       = s_rlf.god_name[0] ? s_rlf.sheet_kind : NULL,
 		.god_name         = s_rlf.god_name[0] ? s_rlf.god_name : NULL,

@@ -99,6 +99,11 @@ typedef struct ruleset {
 	/* Knights of the Sword and Rose cast clerical spells (jt908), and a
 	 * Knight of the Rose has no race level cap (jt557). FRUA 0. */
 	unsigned char         knights;
+	/* Who leads an NPC ally in a fight (jt542, l5392): FRUA 0, a
+	 * paladin, at 20/40/80% by his level; 1 a knight, by his order
+	 * (Crown 20, Sword 40, Rose 80; DQK.EXE 0x29ab0, Death Knights'
+	 * GAME.OVR 0x23734). Champions has no leadership: 0 (no paladins). */
+	unsigned char         leadership;
 	/* The coin's name, as its money row shows it ("Steel"); NULL: FRUA's
 	 * platinum. FRUA has one coin and so do the Krynn games, held in the
 	 * same record word (rec[76]), so only the name differs. */
