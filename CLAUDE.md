@@ -432,7 +432,14 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   and searchLocation first (COAB sub_29677). Champions' 120/121 are
   FRUA's 248/249, which l579e would look for in BIGPIX
   (`gbs_bigpic_is_games`). Not yet: the mark is FRUA's glyph, not
-  Champions' square; fights there use the dungeon floor, not WILDCOM.
+  Champions' square; fights use the game's own floor
+  (FRUA set 120, DUNG1120/WILD1120.CTL built into the design by
+  gbda_combat from DUNGCOM/WILDCOM.DAX over FRUA's set 1, reference
+  gbdaxart.py combat_set): WILDCOM and FRUA's outdoor field whenever
+  0x4be6 is clear (the overland, Gargath), DUNGCOM in a dungeon;
+  Champions' WILDCOM order is not FRUA's, so it fights outdoors on
+  FRUA's set 1. Death Knights' DOS shows "USING LEADERSHIP ABILITY"
+  before a fight (Gargath); the port does not.
   A save on the overland keeps the last DUNGEON square in its trailer
   and the overland one in 0x4bc3/0x4bc4, in DOS too (its saves C and G);
   the port's of C writes the same square. A PRINT carries on at the pen with nothing between
