@@ -56307,6 +56307,17 @@ static void l3678(short col, short row, unsigned char *width)
 	*width = 1;
 }
 
+/* PORT: a Death Knights fight outside a dungeon is laid by FRUA's field
+ * builder, which IS Death Knights' (GAME.OVR 0xc7c0..0xce3a: every
+ * constant, the city table at DS:0x3ae = FRUA's -7914, the tree mask 2 =
+ * FRUA's -8584, and its terrain table's wilderness entries 32..69 =
+ * FRUA's -27848), on two inputs of its own: the city is always 15
+ * (0xce26) and the river is script cell 0x4bf3 (area byte 0xf3, 0xc7ca),
+ * which its overland script sets on a river square. Set by l3f24. */
+static char g_gbs1_dkk_field;
+static int  gbs1_dkk_river(void);
+static int  gbs1_dkk_wild(unsigned char wild);
+
 /* CODE 13+0x375a — combat-field TERRAIN generator: scatters a meandering
  * river/chasm down the field (NOT "attack-roll resolution" — the wall-doc label
  * was wrong; it just uses jt870 dice for the meander). Faithful full lift. Only
@@ -56326,8 +56337,8 @@ static void l375a(void)
 	unsigned char row;          /* fp@(-3) */
 
 	PROBE("L375a");
-	if (gs[51] == 0)
-		return;
+	if ((g_gbs1_dkk_field ? gbs1_dkk_river() : gs[51]) == 0)
+		return;                 /* PORT: Death Knights' river is a cell */
 
 	col = (signed char)(34 - jt870(5, 4));
 	while (((col + 2) % 7) > 0)                       /* L3786 slide to a 7-grid */
@@ -56733,6 +56744,8 @@ static void l3ef6(void)
 	jt399((void *)(uintptr_t)(fld + 9), 1250, 69);
 	gs = (unsigned char *)(uintptr_t)g_a5_long(-28006);
 	g_a5_byte(-7928) = gs[418];
+	if (g_gbs1_dkk_field)
+		g_a5_byte(-7928) = 15;  /* PORT: Death Knights' city, GAME.OVR 0xce26 */
 	l375a();
 	l3936();
 	l3b36();
@@ -56821,8 +56834,11 @@ static void l3f24(void)
 		l3540();
 	} else if (gbs1_terrain(wild))
 		gbs1_cok_field();               /* PORT: Champions' own field */
-	else
+	else {
+		g_gbs1_dkk_field = (char)gbs1_dkk_wild(wild);
 		l3ef6();
+		g_gbs1_dkk_field = 0;
+	}
 #ifdef FRUA_CBTFIELDDIAG
 	/* #75: dump the finished 50x25 field terrain map, one row per line. */
 	{
@@ -113545,6 +113561,16 @@ static void gbs1_cok_field(void)
 			else if (v >= 90 && v <= 110)
 				gbs1_cok_stepped(x, y, 15, 5, 15, 10, 1);
 		}
+}
+
+static int gbs1_dkk_river(void)
+{
+	return ecl_peek(&g_gbs_vm, 0x4bf3) != 0;
+}
+
+static int gbs1_dkk_wild(unsigned char wild)
+{
+	return wild != 0 && g_gbs_active && g_gbs_dialect == ECL_GEN1_DOK;
 }
 
 static unsigned char gbs_combat_backdrop(unsigned char lib_id)
