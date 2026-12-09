@@ -56316,6 +56316,12 @@ static void l3678(short col, short row, unsigned char *width)
  * which its overland script sets on a river square. Set by l3f24. */
 static char g_gbs1_dkk_field;
 static int  gbs1_dkk_river(void);
+/* PORT: Champions' and Death Knights' dungeon builder has a last pass
+ * FRUA's l3540 lacks: a table on a square whose map byte has bit 0x40,
+ * chairs beside it. Set by l3f24 for a fight on their floor. */
+static char g_gbs1_furnish;
+static void gbs1_furnish(short x, short y);
+static int  gbs1_own_set(unsigned char set);
 static int  gbs1_dkk_wild(unsigned char wild);
 
 /* CODE 13+0x375a — combat-field TERRAIN generator: scatters a meandering
@@ -56726,6 +56732,8 @@ static void l3540(void)
 			l2f82();
 			l3016(&row, &col);
 			l32ba(&row, &col);
+			if (g_gbs1_furnish)     /* PORT: the games' last pass */
+				gbs1_furnish(r, c);
 		}
 	}
 }
@@ -56830,9 +56838,11 @@ static void l3f24(void)
 
 	gs = (unsigned char *)(uintptr_t)g_a5_long(-28006);
 	if (gs[34] != 0 && wild == 0) {
-		gbs1_terrain(0);
+		gbs1_terrain(lib_id);           /* PORT: the game's own table */
+		g_gbs1_furnish = (char)gbs1_own_set(lib_id);
 		l3540();
-	} else if (gbs1_terrain(wild))
+		g_gbs1_furnish = 0;
+	} else if (gbs1_terrain(wild) == 2)
 		gbs1_cok_field();               /* PORT: Champions' own field */
 	else {
 		g_gbs1_dkk_field = (char)gbs1_dkk_wild(wild);
@@ -111136,7 +111146,8 @@ static unsigned char g_gbs_shop_n[GBX_DKK_SHOPS];
 static unsigned char g_gbs_shop_items[GBX_DKK_SHOPS][GBX_SHOP_MAX];
 static char          g_gbs_start_has_words, g_gbs_start_has_shops;
 static unsigned char g_gbs_cok_terrain[GBX_COK_TERRAIN * 4], g_gbs_cok_city;
-static char          g_gbs_start_has_terrain;
+static unsigned char g_gbs_dkk_terrain[GBX_DKK_TERRAIN * 4];
+static char          g_gbs_start_has_terrain, g_gbs_start_has_dkk_terrain;
 
 static void gbs_dax_start(void)
 {
@@ -111152,7 +111163,7 @@ static void gbs_dax_start(void)
 		have[k] = dir[k];
 	have[k] = 0;
 	g_gbs_start_has_words = g_gbs_start_has_shops = 0;
-	g_gbs_start_has_terrain = 0;
+	g_gbs_start_has_terrain = g_gbs_start_has_dkk_terrain = 0;
 	refnum = gbs_dax_game() ? gbs_open_game("START.EXE") : -1;
 	if (refnum < 0)
 		return;
@@ -111173,6 +111184,8 @@ static void gbs_dax_start(void)
 			                                      g_gbs_shop_items) == 0;
 			g_gbs_start_has_terrain = gbx_cok_terrain(img, m,
 			    g_gbs_cok_terrain, &g_gbs_cok_city) == 0;
+			g_gbs_start_has_dkk_terrain = gbx_dkk_terrain(img, m,
+			    g_gbs_dkk_terrain) == 0;
 		}
 	}
 	jt411(refnum);
@@ -111182,7 +111195,8 @@ static void gbs_dax_start(void)
 		DisposePtr((Ptr)img);
 	dbg_file_num("gbs: the game's item words read", (long)g_gbs_start_has_words);
 	dbg_file_num("gbs: the game's shop tables read", (long)g_gbs_start_has_shops);
-	dbg_file_num("gbs: the game's terrain table read", (long)g_gbs_start_has_terrain);
+	dbg_file_num("gbs: the game's terrain table read",
+	             (long)(g_gbs_start_has_terrain | g_gbs_start_has_dkk_terrain << 1));
 }
 
 /* Their item words (gbs_word): the twenty of the game's own that the Dark
@@ -113335,25 +113349,29 @@ done:
 }
 
 /* Champions' and Death Knights' combat floors: DUNGCOM.DAX's (WILDCOM.DAX's)
- * one block of 24 x 24 tiles over FRUA's own DungCom (WildCom) set 1
- * (gbda_combat, reference gbdaxart.py combat_set), written once into the
- * design as set 122, DUNG1122.CTL (WILD1122.CTL), the per-set override
+ * one block of 24 x 24 tiles over FRUA's own WildCom set 1 (gbda_combat,
+ * reference gbdaxart.py combat_set / dungeon_set), written once into the
+ * design as set 124, DUNG1124.CTL (WILD1124.CTL), the per-set override
  * l33ac looks for, the EGA colours at CLUT 144..159, where the games'
  * monster icons are drawn too. A set the engine finds is used as it is,
  * so the number moves when what goes into a set changes (120: colours at
- * 32..47; 121: Champions' wilderness was FRUA's tiles). Both games'
- * DUNGCOM tiles are FRUA's first 25 in its order and Death Knights'
- * WILDCOM tiles its first 38; Champions' 35 WILDCOM tiles are laid out
- * otherwise and go in by role (gbda_cok_wild). A set that cannot be made
- * stays FRUA's. 1 when the set is there. */
-#define GBS1_COMBAT_SET 123
+ * 32..47; 121: Champions' wilderness was FRUA's tiles; 122: by role;
+ * 123: the dungeon over FRUA's DungCom set, which has 26 tiles and no
+ * table). Both games' DUNGCOM tiles are FRUA's first 25 in its order and
+ * Death Knights' WILDCOM tiles its first 38; Champions' WILDCOM tiles go
+ * in as they are (gbda_cok_wild) and its RANDCOM's six at 34..39 in both
+ * sets (GAME.OVR 0xf1c3 loads them for every fight: its table and chair
+ * are the first two). Death Knights' dungeon table and chair, tiles 38
+ * and 39, are FRUA's put on its floor (gbda_dkk_furniture; DOS never loads
+ * those tiles in a dungeon). A set that cannot be made stays FRUA's. 1
+ * when the set is there. */
+#define GBS1_COMBAT_SET 124
 static signed char g_gbs1_combat_made[2];   /* 0 not tried, 1 made, -1 failed */
 
 static int gbs1_combat_set(int wild)
 {
 	static const char *const dax_name[2] = { "DUNGCOM.DAX", "WILDCOM.DAX" };
-	static const char *const lib_name[2] = { "DUNGCOM.CTL", "WILDCOM.CTL" };
-	static const char *const set_name[2] = { "DUNG1123.CTL", "WILD1123.CTL" };
+	static const char *const set_name[2] = { "DUNG1124.CTL", "WILD1124.CTL" };
 	unsigned char *tmpl = NULL, *out = NULL, *blk = NULL;
 	char           path[210];
 	short          refnum;
@@ -113378,7 +113396,7 @@ static int gbs1_combat_set(int wild)
 	if (tmpl == NULL || out == NULL || blk == NULL)
 		goto done;
 	bl = gbs_dax_file_block(dax_name[wild], 1, blk, 0x10000L);
-	tl = dax_side(lib_name[wild], NULL, tmpl, 0x40000L);    /* FRUA's own */
+	tl = dax_side("WILDCOM.CTL", NULL, tmpl, 0x40000L);     /* FRUA's own */
 	if (bl <= 0 || tl < 32 || memcmp(tmpl, "GLIB", 4) != 0)
 		goto done;
 	{
@@ -113400,12 +113418,15 @@ static int gbs1_combat_set(int wild)
 
 		if (b > (unsigned long)tl || a >= b || b - a > 0x10000UL)
 			goto done;
-		/* Champions': WILDCOM's first 34 tiles, then RANDCOM's six */
-		int cok = wild && g_gbs_dialect != ECL_GEN1_DOK;
+		/* Champions': WILDCOM's first 34 tiles (or DUNGCOM's 25),
+		 * then RANDCOM's six */
+		int cok = g_gbs_dialect != ECL_GEN1_DOK;
 
 		ol = gbda_combat(blk, bl, tmpl + a, (long)(b - a),
-		                 cok ? gbda_cok_wild : NULL,
-		                 cok ? GBDA_COK_WILD_N : 0, out, 0x10000L);
+		                 cok && wild ? gbda_cok_wild : NULL,
+		                 cok && wild ? GBDA_COK_WILD_N : 0, out, 0x10000L);
+		if (!cok && !wild && ol > 0)
+			ol = gbda_dkk_furniture(out, ol);
 		if (cok && ol > 0) {
 			long rl = gbs_dax_file_block("RANDCOM.DAX", 1, blk, 0x10000L);
 
@@ -113488,34 +113509,47 @@ static unsigned char gbs1_wild_fight(void)
 	return gbs1_combat_set(1) ? (unsigned char)GBS1_COMBAT_SET : 1;
 }
 
-/* Champions' fight outside a dungeon is laid on its own terrain table
- * and by its own field builder (gbx_cok_terrain; GAME.OVR 0xf162, COAB
- * SetupWildernessFloor), over its own tiles as they are (set 123). The
- * table is FRUA's -27848 table's layout (cost, height, sight height,
- * tile), so the fight's moves and sight read it unchanged; FRUA's own
- * is put back for any other fight. 1 when Champions' table is in. */
-static unsigned char g_gbs_frua_terrain[GBX_COK_TERRAIN * 4];
+/* A fight on Champions' or Death Knights' own floor (`set` the set it
+ * loaded, GBS1_COMBAT_SET) is played on the game's own terrain table
+ * (gbx_cok_terrain, gbx_dkk_terrain): FRUA's -27848 table's layout (cost,
+ * height, sight height, tile), so the fight's moves and sight read it
+ * unchanged. Champions' outdoor fight is also laid by its own field
+ * builder (GAME.OVR 0xf162, COAB SetupWildernessFloor); Death Knights'
+ * table is FRUA's but for the chair and two entries after it. FRUA's own
+ * is put back for any other fight. 2 when Champions' table is in, 1 when
+ * Death Knights'. */
+#define GBS1_FRUA_TERRAIN 71
+#define GBS1_CHAIR        70    /* the games' chair, their entry 27 */
+static unsigned char g_gbs_frua_terrain[GBS1_FRUA_TERRAIN * 4];
 static char          g_gbs_terrain_swapped;
 
-static int gbs1_terrain(unsigned char wild)
+static int gbs1_terrain(unsigned char set)
 {
 	unsigned char *t = &g_a5_byte(-27848);
-	int cok = wild == GBS1_COMBAT_SET && g_gbs_dialect == ECL_GEN1;
+	int on = gbs1_own_set(set);
 
-	if (cok) {
+	if (on) {
 		gbs_dax_start();
-		cok = g_gbs_start_has_terrain;
+		on = g_gbs_dialect == ECL_GEN1 ? g_gbs_start_has_terrain
+		                               : g_gbs_start_has_dkk_terrain;
 	}
-	if (cok) {
-		if (!g_gbs_terrain_swapped)
-			memcpy(g_gbs_frua_terrain, t, sizeof g_gbs_frua_terrain);
-		memcpy(t, g_gbs_cok_terrain, sizeof g_gbs_cok_terrain);
-		g_gbs_terrain_swapped = 1;
-	} else if (g_gbs_terrain_swapped) {
+	if (!g_gbs_terrain_swapped && on)
+		memcpy(g_gbs_frua_terrain, t, sizeof g_gbs_frua_terrain);
+	else if (g_gbs_terrain_swapped)
 		memcpy(t, g_gbs_frua_terrain, sizeof g_gbs_frua_terrain);
-		g_gbs_terrain_swapped = 0;
-	}
-	return cok;
+	g_gbs_terrain_swapped = (char)on;
+	if (!on)
+		return 0;
+	if (g_gbs_dialect == ECL_GEN1)
+		memcpy(t, g_gbs_cok_terrain, sizeof g_gbs_cok_terrain);
+	else
+		memcpy(t, g_gbs_dkk_terrain, sizeof g_gbs_dkk_terrain);
+	/* FRUA's fight gives 27..29 to a big monster's cells and 30..31 to
+	 * bodies and events (l7488, l78fa): those keep FRUA's entries, and
+	 * the game's chair, its 27, is GBS1_CHAIR */
+	memcpy(t + GBS1_CHAIR * 4, t + 27 * 4, 4);
+	memcpy(t + 27 * 4, g_gbs_frua_terrain + 27 * 4, 5 * 4);
+	return g_gbs_dialect == ECL_GEN1 ? 2 : 1;
 }
 
 /* The field's cell (x 0..49, y 0..24) and the tile its terrain shows. */
@@ -113638,6 +113672,76 @@ static int gbs1_dkk_river(void)
 static int gbs1_dkk_wild(unsigned char wild)
 {
 	return wild != 0 && g_gbs_active && g_gbs_dialect == ECL_GEN1_DOK;
+}
+
+/* 1 when the fight's set is Champions' or Death Knights' own floor. */
+static int gbs1_own_set(unsigned char set)
+{
+	return set == GBS1_COMBAT_SET && g_gbs_active
+	    && (g_gbs_dialect == ECL_GEN1 || g_gbs_dialect == ECL_GEN1_DOK);
+}
+
+/* The games' furniture pass (Death Knights' GAME.OVR 0xbe01, Champions'
+ * 0xe26b, the same code; COAB sub_370D3), run per map square (x, y) after
+ * l3540's four with its edge codes (-7932 W, -7933 N, -7931 E, -7930 S):
+ * on a square of the map whose byte (plane 2; COAB get_wall_x2) has bit
+ * 0x40, in a room the square's walls allow (a wall, no door, not a
+ * corridor), each floor field cell of the square's middle takes a table
+ * (terrain entry 26) on 1d10 <= 5, and each floor cell beside a table a
+ * chair (their 27, GBS1_CHAIR here: FRUA's fight reads 27 as a big
+ * monster's cell) on 1d10 <= 9. COAB writes the chair over the table;
+ * the games write it beside. Off the map the byte wraps as COAB's does. */
+static void gbs1_furnish(short x, short y)
+{
+	static const signed char dx[4] = { 0, 1, 0, -1 }, dy[4] = { -1, 0, 1, 0 };
+	unsigned char n = g_a5_byte(-7933), e = g_a5_byte(-7931);
+	unsigned char s = g_a5_byte(-7930), w = g_a5_byte(-7932);
+	unsigned char room, furnished = 0;
+	short a, b, i;
+
+	if (g_gbs_w == 0 || g_gbs_h == 0)
+		return;
+	if (x > g_gbs_w - 1) x = 0;
+	if (x < 0) x = (short)(g_gbs_w - 1);
+	if (y > g_gbs_h - 1) y = 0;
+	if (y < 0) y = (short)(g_gbs_h - 1);
+	furnished = g_gbs_desc[GBS_HDR + (long)y * g_gbs_w + x] & 0x40;
+#ifdef FRUA_GBFURNISHALL
+	furnished = 0x40;               /* test: every square furnished, */
+#define jt870(n, s) 1                   /* every roll a success */
+#endif
+	if (n != 1 && e != 1 && s != 1 && w != 1)
+		room = 0;
+	else if (n == 1 && s == 1 && (e != 1 || w != 1))
+		room = 0;
+	else if (e == 1 && w == 1 && (n != 1 || s != 1))
+		room = 0;
+	else
+		room = n != 3 && e != 3 && s != 3 && w != 3;
+	for (a = 2; a <= 3; a++)
+		for (b = 2; b <= 4; b++) {
+			short fx = (short)((signed char)g_a5_byte(-7935) * 6
+			    + (signed char)g_a5_byte(-7934) * 5 + 21 + a + b);
+			short fy = (short)((signed char)g_a5_byte(-7934) * 5 + 10 + b);
+
+			if (fx < 0 || fx > 49 || fy < 0 || fy > 24)
+				continue;
+			if (GBS1_TILE(GBS1_FLD(fx, fy)) != 22 || !furnished || !room
+			 || jt870(1, 10) > 5)
+				continue;
+			GBS1_FLD(fx, fy) = 26;
+			for (i = 0; i < 4; i++) {
+				short nx = (short)(fx + dx[i]), ny = (short)(fy + dy[i]);
+
+				if (nx < 0 || nx > 49 || ny < 0 || ny > 24)
+					continue;
+				if (GBS1_TILE(GBS1_FLD(nx, ny)) == 22 && jt870(1, 10) <= 9)
+					GBS1_FLD(nx, ny) = GBS1_CHAIR;
+			}
+		}
+#ifdef FRUA_GBFURNISHALL
+#undef jt870
+#endif
 }
 
 static unsigned char gbs_combat_backdrop(unsigned char lib_id)
