@@ -27,7 +27,9 @@ typedef struct {
 typedef struct {
 	unsigned char def[3][5][156];   /* tile ids per set, wall type, index */
 	unsigned char have[3];
-	unsigned char tile[5][GBV1_TILES * 64];  /* per symbol set          */
+	unsigned char *tile[5];         /* per symbol set: ntile * 64 bytes,
+	                                 * malloc'd by gbv1_symbols (a 4 MB ST
+	                                 * has no 80 KB block for 5 x 256)    */
 	unsigned short ntile[5];
 	gbv1_pic sky[3];                /* SKY.DAX 250, 251, 252; Death
 	                                 * Knights: -, SKYGRND 1, SKYGRND 2  */
@@ -39,6 +41,9 @@ typedef struct {
  * `out` (n * 64 bytes, room for `max` tiles): the tile count, or -1 when
  * it is not such a block. */
 int gbv1_tiles(const unsigned char *blk, long len, unsigned char *out, int max);
+
+/* Free the tiles gbv1_symbols allocated (a zeroed gbv1_art has none). */
+void gbv1_release(gbv1_art *a);
 
 /* Decode a one-frame DAX picture (SKY.DAX) into `p`: 0, or -1. */
 int gbv1_picture(const unsigned char *blk, long len, gbv1_pic *p);

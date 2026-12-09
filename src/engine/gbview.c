@@ -5,6 +5,8 @@
  */
 #include <string.h>
 
+#include <stdlib.h>
+
 #include "gbview.h"
 
 static const unsigned short k_fix[5] = { 0x01, 0x2E, 0x74, 0xBA, 0x100 };
@@ -118,15 +120,42 @@ int gbv1_walldef_dkk(gbv1_art *a, const unsigned char *defs, long len)
 	return count;
 }
 
+void gbv1_release(gbv1_art *a)
+{
+	int s;
+
+	for (s = 0; s < 5; s++) {
+		free(a->tile[s]);
+		a->tile[s] = NULL;
+		a->ntile[s] = 0;
+	}
+}
+
 int gbv1_symbols(gbv1_art *a, int s, const unsigned char *blk, long len)
 {
 	int n;
 
 	if (s < 0 || s > 4)
 		return -1;
-	n = gbv1_tiles(blk, len, a->tile[s], GBV1_TILES);
-	a->ntile[s] = (unsigned short)(n < 0 ? 0 : n);
-	return n < 0 ? -1 : 0;
+	free(a->tile[s]);
+	a->tile[s] = NULL;
+	a->ntile[s] = 0;
+	if (len < 17)
+		return -1;
+	n = blk[8] == 0xff ? 256 : blk[8];  /* gbv1_tiles checks the rest */
+	if (n == 0 || n > GBV1_TILES)
+		return -1;
+	a->tile[s] = (unsigned char *)malloc((size_t)n * 64);
+	if (a->tile[s] == NULL)
+		return -1;
+	n = gbv1_tiles(blk, len, a->tile[s], n);
+	if (n < 0) {
+		free(a->tile[s]);
+		a->tile[s] = NULL;
+		return -1;
+	}
+	a->ntile[s] = (unsigned short)n;
+	return 0;
 }
 
 typedef struct {

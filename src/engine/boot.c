@@ -109183,10 +109183,19 @@ static void gbs1_view_load(void)
 	}
 	if (g_gbv1 != NULL && memcmp(key, g_gbv1_key, sizeof key) == 0)
 		return;
-	if (g_gbv1 == NULL)
+	if (g_gbv1 == NULL) {
+		static short s_said;
+
 		g_gbv1 = (gbv1_art *)NewPtr((long)sizeof *g_gbv1);
-	if (g_gbv1 == NULL)
-		return;
+		if (g_gbv1 == NULL) {
+			if (!s_said)
+				dbg_log_num("gbs: no room for the view's art, largest block ",
+				            (long)FreeMem());
+			s_said = 1;
+			return;
+		}
+	} else
+		gbv1_release(g_gbv1);
 	memset(g_gbv1, 0, sizeof *g_gbv1);
 	memcpy(g_gbv1_key, key, sizeof key);
 	if (g_gbs_dialect == ECL_GEN1_DOK) {
