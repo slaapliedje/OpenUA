@@ -502,7 +502,12 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   icons use the games' floor EGA at 144..159.
   A save on the overland keeps the last DUNGEON square in its trailer
   and the overland one in 0x4bc3/0x4bc4, in DOS too (its saves C and G);
-  the port's of C writes the same square. A PRINT carries on at the pen with nothing between
+  the port's of C writes the same square. Outside a dungeon with no 3D
+  map loaded yet (0x4be6 and 0x4bc5 both 0) the game reads an empty map:
+  the wall slot, the descriptor 0xC04F and its low bits in 0x7f79 are 0
+  (`gbs_seed`), where the engine's level is some other map; the port's
+  save of C then differs from DOS's only in the save counter and the
+  rest-encounter cells 0x7ed2/0x7ed3. A PRINT carries on at the pen with nothing between
   (COAB press_any_key; all three games' scripts carry their own spaces,
   "S" "HE" is SHE): the port used to put a space between PRINTs. Their
   SAVES load: SAVGAMx.DAT (Champions) / .PTY (Death Knights) in SAVE,
