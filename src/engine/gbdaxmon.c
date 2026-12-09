@@ -203,6 +203,33 @@ int gbx_dkk_shops(const unsigned char *img, long len,
 	return 0;
 }
 
+/* Champions' combat terrain table (GAME.OVR 0xed33 reads byte 3 at
+ * DS:0x1ee4 + 4v: cost, height, sight height, tile; COAB's
+ * BackGroundTiles) and its field's city flags (the builder, 0xf162, sets
+ * the city to 15; 0xeb2b reads DS:0x432 + city, COAB's CityInfo). Entry 0
+ * is (1, 0, 255, 0) and entries 1..25 are tiles 0..24, the check that
+ * this is the table. */
+#define COK_IMAGE 65568L
+#define COK_DS    0xbc60L
+
+int gbx_cok_terrain(const unsigned char *img, long len,
+                    unsigned char t[GBX_COK_TERRAIN * 4], unsigned char *flags)
+{
+	const unsigned char *p = img + COK_DS + 0x1ee4;
+	int v;
+
+	if (len != COK_IMAGE)
+		return GBX_ESHORT;
+	if (p[0] != 1 || p[1] != 0 || p[2] != 255 || p[3] != 0)
+		return GBX_ESHORT;
+	for (v = 1; v < 26; v++)
+		if (p[4 * v + 3] != v - 1)
+			return GBX_ESHORT;
+	memcpy(t, p, GBX_COK_TERRAIN * 4);
+	*flags = img[COK_DS + 0x432 + 15];
+	return 0;
+}
+
 /* ---- items ------------------------------------------------------------ */
 
 static unsigned char spell(unsigned char b)

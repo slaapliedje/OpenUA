@@ -58,6 +58,13 @@ int gbx_dkk_shops(const unsigned char *img, long len,
                   unsigned char n[GBX_DKK_SHOPS],
                   unsigned char items[GBX_DKK_SHOPS][GBX_SHOP_MAX]);
 
+/* Champions' combat terrain table, 66 entries of cost, height, sight
+ * height and tile, and its field's city flags (gbdaxmon.py cok_terrain).
+ * 0, or GBX_ESHORT when the image is not Champions'. */
+#define GBX_COK_TERRAIN 66
+int gbx_cok_terrain(const unsigned char *img, long len,
+                    unsigned char t[GBX_COK_TERRAIN * 4], unsigned char *flags);
+
 /* ---- items ------------------------------------------------------------ */
 
 /* The 17 item bytes as the game keeps them (a record from +0x2e, or a

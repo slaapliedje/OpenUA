@@ -159,6 +159,46 @@ def test_dkk_shops_refused(cbin, tmp_path):
     assert out == ["ERR -1"]
 
 
+def terrain_image(entries, flags):
+    image = bytearray(G.COK_IMAGE)
+    t = G.COK_DS + 0x1ee4
+    image[t:t + len(entries)] = bytes(entries)
+    image[G.COK_DS + 0x432 + 15] = flags
+    return bytes(image)
+
+
+def good_terrain():
+    e = bytearray((1, 0, 255, 0))
+    for v in range(1, G.COK_TERRAIN):
+        e += bytes((v % 7, v % 3, v % 5, v - 1 if v < 26 else 200 - v))
+    return bytes(e)
+
+
+def test_cok_terrain(cbin, tmp_path):
+    exe, unpacked = exepack(terrain_image(good_terrain(), 0x24), G.COK_IMAGE - 32)
+    t, f = G.cok_terrain(exe)
+    assert t == good_terrain() and f == 0x24
+    out = run(cbin, "terrain", write(tmp_path, "START.EXE", exe))
+    assert out == [t.hex(), "36"]
+
+
+def test_cok_terrain_refused(cbin, tmp_path):
+    bad = bytearray(good_terrain())
+    bad[4 * 9 + 3] = 77                  # entry 9 is not tile 8
+    for image in (terrain_image(bad, 0), bytes(1024)):
+        exe, _ = exepack(image, len(image) - 32)
+        with pytest.raises(G.GbDaxMonError):
+            G.cok_terrain(exe)
+        assert run(cbin, "terrain", write(tmp_path, "START.EXE", exe)) == ["ERR -1"]
+
+
+def test_real_cok_terrain(cbin):
+    exe = os.path.join(game("COKRAW"), "START.EXE")
+    t, f = G.cok_terrain(open(exe, "rb").read())
+    assert f == 0x04 and t[4 * 23:4 * 24] == bytes((1, 1, 0, 22))
+    assert run(cbin, "terrain", exe) == [t.hex(), "4"]
+
+
 def test_word_sources(cbin):
     for n in range(120, 160):
         want = next((k for k, to in G.WORD_MAP.items() if to == n), 0)

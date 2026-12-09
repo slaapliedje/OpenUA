@@ -242,6 +242,32 @@ def dkk_shops(start_exe):
     return out
 
 
+COK_IMAGE = 65568      # Champions' START.EXE load image (gbrules.py)
+COK_DS = 0xbc60        # ... where its data segment starts
+COK_TERRAIN = 66       # entries of its combat terrain table
+
+
+def cok_terrain(start_exe):
+    """Champions' combat terrain table and its field's city flags:
+    (66 entries of 4 bytes, flags).
+
+    An entry is a field value's move cost (255 blocks), height, the height
+    that blocks sight, and its tile in the fight's set (COAB's
+    BackGroundTiles; GAME.OVR 0xed33 reads byte 3 at DS:0x1ee4 + 4v).
+    The field builder (0xf162) sets the city to 15 and reads its flags at
+    DS:0x432 + city (0xeb2b), COAB's CityInfo. Entry 0 is (1, 0, 255, 0)
+    and entries 1..25 are tiles 0..24 one for one, which is the check that
+    this is the table."""
+    img = unexepack(start_exe)
+    if len(img) != COK_IMAGE:
+        raise GbDaxMonError("not Champions' START.EXE")
+    t = img[COK_DS + 0x1ee4:COK_DS + 0x1ee4 + 4 * COK_TERRAIN]
+    if t[:4] != bytes((1, 0, 255, 0)) or any(t[4 * v + 3] != v - 1
+                                             for v in range(1, 26)):
+        raise GbDaxMonError("no terrain table")
+    return bytes(t), img[COK_DS + 0x432 + 15]
+
+
 def design_words(words):
     """{word number past FRUA's: the game's word} for the twenty WORD_MAP
     moves there."""
