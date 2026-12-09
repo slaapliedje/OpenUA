@@ -433,15 +433,18 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   FRUA's 248/249, which l579e would look for in BIGPIX
   (`gbs_bigpic_is_games`). Not yet: the mark is FRUA's glyph, not
   Champions' square; fights use the game's own floor
-  (FRUA set 121, DUNG1121/WILD1121.CTL built into the design by
+  (FRUA set 122, DUNG1122/WILD1122.CTL built into the design by
   gbda_combat from DUNGCOM/WILDCOM.DAX over FRUA's set 1, reference
   gbdaxart.py combat_set; the game's EGA colours at CLUT 144..159,
-  which no FRUA floor tile uses; set 120 held them at 32..47, where
-  FRUA's own tiles are drawn, and a set the engine finds is used as
-  it is): WILDCOM and FRUA's outdoor field whenever
-  0x4be6 is clear (the overland, Gargath), DUNGCOM in a dungeon;
-  Champions' WILDCOM order is not FRUA's, so it fights outdoors on
-  FRUA's set 1. Allies come in the monster record (side byte 0, NPC
+  which no FRUA floor tile uses. A set the engine finds is used as it
+  is, so the number moves when a set's contents change: 120 held the
+  colours at 32..47, where FRUA's own tiles are drawn; 121 had
+  Champions' wilderness as FRUA's tiles): WILDCOM and FRUA's outdoor
+  field whenever 0x4be6 is clear (the overland, Gargath), DUNGCOM in a
+  dungeon. Champions' WILDCOM order is not FRUA's (dead trees, mounds,
+  a diagonal river), so its tiles go in by role (`gbda_cok_wild`,
+  gbdaxart.py COK_WILD); FRUA's field still lays them out, so the
+  river does not join as COAB's SetupWildernessFloor lays it. Allies come in the monster record (side byte 0, NPC
   morale; Death Knights' Solamnic Knight, monster 64) and keep it. A
   knight LEADS an ally as a fight begins (FRUA's jt542/l5392, whose
   FRUA leader is a paladin by level; `g_rules->leadership` makes it a
