@@ -4053,6 +4053,7 @@ static void port_present_full(void)
 static void  jt119(short x, short y, short c, short d);
 static short jt995(short top, short left, short style, short size_high, short mode);
 static void  jt1001(short a, short b, short c, short d);
+static int   gbs_ov_mark(short x, short y);
 static void  l2cf4(void) __attribute__((unused));
 static void  l2cf4(void)
 {
@@ -4061,6 +4062,8 @@ static void  l2cf4(void)
 	short y = (short)(((hdr[37] + 1) << 2) + 8000);   /* row -> y  (0x2d08-0x2d1c) */
 
 	jt119(x, y, 4, 4);                                 /* 0x2d24 stroke the box */
+	if (gbs_ov_mark(x, y))                             /* PORT: Champions' own */
+		return;
 	if (jt1200() == 3)                                 /* 0x2d2a-0x2d32 */
 		jt995(x, y, 0, 25, 2);                     /* 0x2d66 cursor variant A */
 	else
@@ -112915,6 +112918,42 @@ static int gbs_overland(void)
 static short gbs_ov_picture(void)
 {
 	return (short)(gbs_dax_dialect() == ECL_GEN1_DOK ? 112 + 128 : 121 + 128);
+}
+
+/* Champions' party mark on its overland, drawn where l2cf4 draws FRUA's
+ * glyph (jt119 has saved what is under it, jt928 puts that back): a
+ * square one cell across, its outer ring white, the next black, the rest
+ * yellow, as DOS shows it (8 x 8: a yellow 4 x 4). The map is a big
+ * picture, so its EGA colours are at CLUT 32..47. Death Knights' mark is
+ * not this one (its DOS capture shows magenta in it) and stays FRUA's. 1
+ * when drawn. */
+static int gbs_ov_mark(short x, short y)
+{
+	unsigned char *px;
+	short          pitch, sw, sh, side, i, j;
+
+	if (!gbs_overland() || gbs_dax_dialect() == ECL_GEN1_DOK
+	 || jt1200() == 3)
+		return 0;
+	side = (short)(4 * (g_a5_2347 == 0 ? 3 : 2));
+	jt1135(x, y, &x, &y);
+	if (!qd_screen_pixels_nomark(&px, &pitch, &sw, &sh) || px == NULL)
+		return 0;
+	if (x < 0 || y < 0 || x + side > sw || y + side > sh)
+		return 0;
+	qd_touch_rows(y, (short)(y + side));
+	for (j = 0; j < side; j++)
+		for (i = 0; i < side; i++) {
+			short d = i < j ? i : j;
+
+			if (side - 1 - i < d)
+				d = (short)(side - 1 - i);
+			if (side - 1 - j < d)
+				d = (short)(side - 1 - j);
+			px[(long)(y + j) * pitch + x + i] =
+			    (unsigned char)(d == 0 ? 32 + 15 : d == 1 ? 32 : 32 + 14);
+		}
+	return 1;
 }
 
 /* The map and the party's mark, as the cells have them. */
