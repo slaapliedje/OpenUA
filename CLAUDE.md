@@ -441,18 +441,26 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   (23,1) and a step west, and Champions' save C at the outpost (DOSBox
   Ctrl+F5 raw captures; Champions' first step anywhere is the caravan).
   Fights use the game's own floor
-  (FRUA set 122, DUNG1122/WILD1122.CTL built into the design by
+  (FRUA set 123, DUNG1123/WILD1123.CTL built into the design by
   gbda_combat from DUNGCOM/WILDCOM.DAX over FRUA's set 1, reference
   gbdaxart.py combat_set; the game's EGA colours at CLUT 144..159,
   which no FRUA floor tile uses. A set the engine finds is used as it
   is, so the number moves when a set's contents change: 120 held the
   colours at 32..47, where FRUA's own tiles are drawn; 121 had
-  Champions' wilderness as FRUA's tiles): WILDCOM and FRUA's outdoor
-  field whenever 0x4be6 is clear (the overland, Gargath), DUNGCOM in a
-  dungeon. Champions' WILDCOM order is not FRUA's (dead trees, mounds,
-  a diagonal river), so its tiles go in by role (`gbda_cok_wild`,
-  gbdaxart.py COK_WILD); FRUA's field still lays them out, so the
-  river does not join as COAB's SetupWildernessFloor lays it. Allies come in the monster record (side byte 0, NPC
+  Champions' wilderness as FRUA's tiles, 122 by role): WILDCOM whenever
+  0x4be6 is clear (the overland, Gargath), DUNGCOM in a dungeon. A
+  CHAMPIONS outdoor fight is its own (GAME.OVR 0xf162, COAB
+  SetupWildernessFloor): WILDCOM 0..33 as they are and RANDCOM at
+  34..39 (`gbda_cok_wild` then `gbda_cok_rand`, gbdaxart.py
+  cok_wild_set), its terrain table (START.EXE DS:0x1ee4, COAB's
+  BackGroundTiles, `gbx_cok_terrain`) in FRUA's -27848 slot, which has
+  the same layout (cost, height, sight height, tile), FRUA's put back
+  for any other fight (`gbs1_terrain`), and its builder
+  (`gbs1_cok_field`): its city is always 15, flags 0x04, so no river,
+  trees at 8 in 100 (a top 1d6 + 0x1f, a foot 1d4 + 0x25, where COAB's
+  are d5) and the 30..69 scatter band. Death Knights still fights on
+  FRUA's table and outdoor field (l3ef6) over its own tiles in FRUA's
+  order; its own table (START.EXE, a different one) is not read. Allies come in the monster record (side byte 0, NPC
   morale; Death Knights' Solamnic Knight, monster 64) and keep it. A
   knight LEADS an ally as a fight begins (FRUA's jt542/l5392, whose
   FRUA leader is a paladin by level; `g_rules->leadership` makes it a
