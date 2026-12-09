@@ -505,9 +505,12 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   the port's of C writes the same square. Outside a dungeon with no 3D
   map loaded yet (0x4be6 and 0x4bc5 both 0) the game reads an empty map:
   the wall slot, the descriptor 0xC04F and its low bits in 0x7f79 are 0
-  (`gbs_seed`), where the engine's level is some other map; the port's
-  save of C then differs from DOS's only in the save counter and the
-  rest-encounter cells 0x7ed2/0x7ed3. A PRINT carries on at the pen with nothing between
+  (`gbs_seed`), where the engine's level is some other map. DOS's own
+  C was saved from the HALL (a load then "Save current game" keeps the
+  loaded cells: its 0x7ed2/0x7ed3 are Gargath's preCampCheck, 255/100);
+  loaded, camped and saved in DOSBox it holds 17's 96/15, and the port's
+  save made the same way matches that DOS save in every cell and in the
+  trailer. A PRINT carries on at the pen with nothing between
   (COAB press_any_key; all three games' scripts carry their own spaces,
   "S" "HE" is SHE): the port used to put a space between PRINTs. Their
   SAVES load: SAVGAMx.DAT (Champions) / .PTY (Death Knights) in SAVE,
