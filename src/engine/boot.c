@@ -43398,6 +43398,25 @@ static long dax_side(const char *fn, const char *ext, unsigned char *buf, long m
 	return n;
 }
 
+/* `n` bytes of the file `fn` from `off`: how many were read (0 on none). */
+static long dax_side_at(const char *fn, long off, unsigned char *buf, long n)
+{
+	unsigned char pstr[76];
+	short         ref;
+
+	if (strlen(fn) >= 72)
+		return 0;
+	str_c2p(pstr, fn);
+	if (FSOpen((ConstStr255Param)pstr, 0, &ref) != noErr)
+		return 0;
+	if (SetFPos(ref, fsFromStart, off) != noErr)
+		n = 0;
+	else
+		(void)FSRead(ref, &n, buf);     /* eofErr: n says how much */
+	(void)FSClose(ref);
+	return n;
+}
+
 static signed char dax_char_read(const char *fn, unsigned char *rec)
 {
 	static unsigned char r[GBX_COK + 1], k[GBX_DKK], w[GBX_WIZ], mem[GBX_MEM];
@@ -113444,49 +113463,63 @@ static int gbs1_combat_set(int wild)
 		g_gbs1_combat_made[wild] = 1;   /* there already */
 		return 1;
 	}
-	tmpl = (unsigned char *)NewPtr(0x40000L);
-	out = (unsigned char *)NewPtr(0x10000L);
-	blk = (unsigned char *)NewPtr(0x10000L);
-	if (tmpl == NULL || out == NULL || blk == NULL)
-		goto done;
-	bl = gbs_dax_file_block(dax_name[wild], 1, blk, 0x10000L);
-	tl = dax_side("WILDCOM.CTL", NULL, tmpl, 0x40000L);     /* FRUA's own */
-	if (bl <= 0 || tl < 32 || memcmp(tmpl, "GLIB", 4) != 0)
-		goto done;
 	{
-		/* the library's set 1, by its id table (entry 0) */
-		unsigned long t0 = gbs_be32(tmpl + 16), t1 = gbs_be32(tmpl + 20);
+		/* FRUA's WILDCOM.CTL is 97 KB and only its set 1 (24 KB) is
+		 * wanted: read the library's header, then that item, so the
+		 * buffers are what they hold (a 4 MB ST has about 100 KB in
+		 * one block; the 384 KB asked for here before failed there
+		 * without a word and the fight fell back to FRUA's floor) */
+		static unsigned char hdr[512];
+		unsigned long        t0, t1, a, b;
+		long                 sz, room;
+		int                  cok = g_gbs_dialect != ECL_GEN1_DOK;
 
+		tl = dax_side_at("WILDCOM.CTL", 0, hdr, (long)sizeof hdr);
+		if (tl < 32 || memcmp(hdr, "GLIB", 4) != 0)
+			goto done;
+		/* the library's set 1, by its id table (entry 0) */
+		t0 = gbs_be32(hdr + 16);
+		t1 = gbs_be32(hdr + 20);
 		if (t1 > (unsigned long)tl || t0 + 2 > t1)
 			goto done;
-		ids = (unsigned)tmpl[t0] << 8 | tmpl[t0 + 1];
+		ids = (unsigned)hdr[t0] << 8 | hdr[t0 + 1];
 		for (i = 0; i < ids && t0 + 2 + 4UL * (i + 1) <= t1; i++)
-			if ((tmpl[t0 + 2 + 4 * i] << 8 | tmpl[t0 + 3 + 4 * i]) == 1)
-				ix = tmpl[t0 + 4 + 4 * i] << 8 | tmpl[t0 + 5 + 4 * i];
-	}
-	if (ix < 1 || 16 + 4 * (ix + 1) + 4 > tl)
-		goto done;
-	{
-		unsigned long a = gbs_be32(tmpl + 16 + 4 * ix);
-		unsigned long b = gbs_be32(tmpl + 20 + 4 * ix);
-
-		if (b > (unsigned long)tl || a >= b || b - a > 0x10000UL)
+			if ((hdr[t0 + 2 + 4 * i] << 8 | hdr[t0 + 3 + 4 * i]) == 1)
+				ix = hdr[t0 + 4 + 4 * i] << 8 | hdr[t0 + 5 + 4 * i];
+		if (ix < 1 || 16 + 4 * (ix + 1) + 4 > tl)
+			goto done;
+		a = gbs_be32(hdr + 16 + 4 * ix);
+		b = gbs_be32(hdr + 20 + 4 * ix);
+		if (a >= b || b - a > 0x10000UL)
+			goto done;
+		sz = (long)(b - a);
+		room = sz + 0x1000L;            /* the set out: its tiles' size */
+		tmpl = (unsigned char *)NewPtr(room);
+		out = (unsigned char *)NewPtr(room);
+		blk = (unsigned char *)NewPtr(0x4000L);
+		if (tmpl == NULL || out == NULL || blk == NULL) {
+			dbg_file_num("gbs: no room to build the combat floor, largest ",
+			             (long)FreeMem());
+			goto done;
+		}
+		if (dax_side_at("WILDCOM.CTL", (long)a, tmpl, sz) != sz)
+			goto done;
+		bl = gbs_dax_file_block(dax_name[wild], 1, blk, 0x4000L);
+		if (bl <= 0)
 			goto done;
 		/* Champions': WILDCOM's first 34 tiles (or DUNGCOM's 25),
 		 * then RANDCOM's six */
-		int cok = g_gbs_dialect != ECL_GEN1_DOK;
-
-		ol = gbda_combat(blk, bl, tmpl + a, (long)(b - a),
+		ol = gbda_combat(blk, bl, tmpl, sz,
 		                 cok && wild ? gbda_cok_wild : NULL,
-		                 cok && wild ? GBDA_COK_WILD_N : 0, out, 0x10000L);
+		                 cok && wild ? GBDA_COK_WILD_N : 0, out, room);
 		if (!cok && !wild && ol > 0)
 			ol = gbda_dkk_furniture(out, ol);
 		if (cok && ol > 0) {
-			long rl = gbs_dax_file_block("RANDCOM.DAX", 1, blk, 0x10000L);
+			long rl = gbs_dax_file_block("RANDCOM.DAX", 1, blk, 0x4000L);
 
 			memcpy(tmpl, out, (size_t)ol);
 			ol = rl > 0 ? gbda_combat(blk, rl, tmpl, ol, gbda_cok_rand,
-			                          GBDA_COK_WILD_N, out, 0x10000L) : -1;
+			                          GBDA_COK_WILD_N, out, room) : -1;
 		}
 	}
 	if (ol > 0 && gbs_write_file(path, out, ol)) {
