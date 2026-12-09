@@ -15779,15 +15779,38 @@ static void render_3d_faithful(unsigned char *px, short pitch, short sw, short s
 			if (live != NULL && memcmp(live + 32 * 3, ega, sizeof ega) != 0)
 				s_ega_up = 0;
 			if (!s_ega_up || g_clut_clobbered) {
-				static RGBColor pal[16];
+				/* the WHOLE CLUT, the game's colours at 32..47: the
+				 * quantising backends (ST, ECS) re-cut only for a write
+				 * of 32 entries or more, smaller ones being colour
+				 * cycling, so a 16-entry install after the play
+				 * screen's own 256 left the ST's view grey (4 MB, where
+				 * the art pool reloads in between) */
+				static RGBColor pal[256];
 				short k;
 
-				for (k = 0; k < 16; k++) {
-					pal[k].red   = (unsigned short)(ega[k][0] * 257);
-					pal[k].green = (unsigned short)(ega[k][1] * 257);
-					pal[k].blue  = (unsigned short)(ega[k][2] * 257);
+				for (k = 0; k < 256; k++) {
+					const unsigned char *c =
+					    k >= 32 && k < 48 ? ega[k - 32]
+					    : live != NULL ? live + k * 3 : ega[0];
+
+					pal[k].red   = (unsigned short)(c[0] * 257);
+					pal[k].green = (unsigned short)(c[1] * 257);
+					pal[k].blue  = (unsigned short)(c[2] * 257);
 				}
-				port_clut_install_deferred(pal, 32, 16);
+				if (live != NULL) {
+					/* port_clut_install_deferred's bookkeeping, for
+					 * 32..47 only (a cycle elsewhere keeps running) */
+					unsigned char *work = (unsigned char *)
+					    (uintptr_t)g_a5_long(-3394);
+
+					port_cycle_free_overlap(32, 16);
+					qd_set_palette_deferred(pal, 0, 256);
+					memcpy((unsigned char *)(uintptr_t)live + 32 * 3, ega,
+					       sizeof ega);
+					if (work != NULL)
+						memcpy(work + 32 * 3, ega, sizeof ega);
+				} else
+					port_clut_install_deferred(pal + 32, 32, 16);
 				g_cw_grp[0] = g_cw_grp[1] = g_cw_grp[2] = -1;
 				g_clut_clobbered = 0;
 				s_chrome_drawn = 0;
