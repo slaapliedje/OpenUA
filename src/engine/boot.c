@@ -83086,9 +83086,23 @@ static void jt1066(void)
 		used[(i - 8) >> 3] = 0;             /* 7714 clear byte */
 	}
 
-	/* Tail (L7734): commit the touched span to the CLUT, raise dirty. */
-	if (min <= max)                             /* 7738 */
+	/* Tail (L7734): commit the touched span to the CLUT, raise dirty.
+	 * PORT: at least 32 entries, the span widened over WORK, which holds
+	 * what the CLUT already has there. The quantising backends (ST, ECS)
+	 * take a write under 32 for colour cycling (jt1067's commits) and do
+	 * not re-cut for it, so a picture whose palette is 16 EGA colours (the
+	 * Gold Box games' art, at 32..47) was drawn through the previous
+	 * scene's cut: Death Knights' dragon nearly black on the STE. */
+	if (min <= max) {                           /* 7738 */
+		if (max - min + 1 < 32) {
+			max = (short)(min + 31);
+			if (max > 255) {
+				max = 255;
+				min = 224;
+			}
+		}
 		l6e58(min, (short)(max - min + 1), 1, work + min * 3);  /* 7760 */
+	}
 	g_a5_byte(-3150) = 1;                       /* 776a */
 }
 
