@@ -37,7 +37,7 @@ int main(int argc, char **argv)
 	int      f, nf = argc - 3, i, j, sprite;
 	FILE    *o, *fh;
 
-	if (argc == 5 && strcmp(argv[2], "combat") == 0) {
+	if ((argc == 5 || argc == 6) && strcmp(argv[2], "combat") == 0) {
 		static unsigned char t[1 << 18], out[1 << 18];
 		long tl, bl, m;
 
@@ -50,7 +50,11 @@ int main(int argc, char **argv)
 		tl = (long)fread(t, 1, sizeof t, fh);
 		fclose(fh);
 		bl = gbdax_block(d[0], dl[0], 1, blk, (long)sizeof blk);
-		m = gbda_combat(blk, bl, t, tl, out, (long)sizeof out);
+		if (argc == 6)      /* "cok": Champions' wilderness order */
+			m = gbda_combat(blk, bl, t, tl, gbda_cok_wild,
+			                GBDA_COK_WILD_N, out, (long)sizeof out);
+		else
+			m = gbda_combat(blk, bl, t, tl, NULL, 0, out, (long)sizeof out);
 		if (m < 0) {
 			printf("ERR %ld 1\n", m);
 			return 0;

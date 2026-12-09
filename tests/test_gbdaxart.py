@@ -181,11 +181,12 @@ def tile_block(rnd, n):
         rnd.randrange(256) for _ in range(n * 288))
 
 
-def c_combat(cbin, tmp_path, block, tmpl):
+def c_combat(cbin, tmp_path, block, tmpl, cok=False):
     (tmp_path / "C.DAX").write_bytes(dax([(1, block)]))
     (tmp_path / "T.CTL").write_bytes(tmpl)
     r = subprocess.run([cbin, str(tmp_path / "O.CTL"), "combat",
-                        str(tmp_path / "C.DAX"), str(tmp_path / "T.CTL")],
+                        str(tmp_path / "C.DAX"), str(tmp_path / "T.CTL")]
+                       + (["cok"] if cok else []),
                        check=True, capture_output=True, text=True).stdout.strip()
     assert not r.startswith("ERR"), r
     return (tmp_path / "O.CTL").read_bytes()
@@ -193,9 +194,29 @@ def c_combat(cbin, tmp_path, block, tmpl):
 
 def test_synthetic_combat_sets_match_reference(cbin, tmp_path):
     rnd = random.Random(11)
-    for n, extra in ((25, 1), (38, 2), (3, 0), (0, 3)):    # 0: Champions' wild
+    for n, extra in ((25, 1), (38, 2), (3, 0), (0, 3)):
         b, t = tile_block(rnd, n), template(rnd, n, extra)
         assert c_combat(cbin, tmp_path, b, t) == gbdaxart.combat_set(b, t), n
+    b, t = tile_block(rnd, 35), template(rnd, 40, 0)       # Champions' wild
+    assert (c_combat(cbin, tmp_path, b, t, cok=True)
+            == gbdaxart.combat_set(b, t, gbdaxart.COK_WILD))
+
+
+def test_combat_set_in_an_order():
+    """With an order, FRUA's tile k is the block's tile order[k]; None keeps
+    FRUA's tile, and an order naming a tile the block lacks is refused."""
+    rnd = random.Random(8)
+    b, t = tile_block(rnd, 3), template(rnd, 4, 0)
+    out = art_convert.parse(gbdaxart.combat_set(b, t, (2, 0, None, 2)))
+    src = art_convert.parse(t)
+    for k, j in ((0, 2), (1, 0), (3, 2)):
+        px = [n for c in b[17 + 288 * j:17 + 288 * (j + 1)] for n in (c >> 4, c & 15)]
+        assert list(out["entries"][1 + k][8:]) == [144 + v for v in px]
+    assert out["entries"][3] == src["entries"][3]
+    with pytest.raises(gbdaxart.DaxArtError):
+        gbdaxart.combat_set(b, t, (0, 3))
+    assert len(gbdaxart.COK_WILD) == 40
+    assert all(j is None or 0 <= j < 35 for j in gbdaxart.COK_WILD)
 
 
 def test_combat_set_tiles_and_colours():
@@ -220,16 +241,18 @@ def test_combat_set_tiles_and_colours():
                     reason="the games are not on this machine")
 def test_real_combat_sets_match_reference(cbin, tmp_path):
     for kind, game in (("DUNGCOM", GAMES[0]), ("DUNGCOM", GAMES[1]),
-                       ("WILDCOM", GAMES[1])):
+                       ("WILDCOM", GAMES[1]), ("WILDCOM", GAMES[0])):
         lib = art_convert.parse(open(os.path.join(FRUA, kind + ".CTL"), "rb").read())
         t = lib["entries"][1]
         with open(os.path.join(game, kind + ".DAX"), "rb") as f:
             b = ecl.dax_blocks(f.read())[1]
-        want = gbdaxart.combat_set(b, t)
+        cok = kind == "WILDCOM" and game == GAMES[0]
+        want = gbdaxart.combat_set(b, t, gbdaxart.COK_WILD if cok else None)
         (tmp_path / "C.DAX").write_bytes(open(os.path.join(game, kind + ".DAX"), "rb").read())
         (tmp_path / "T.CTL").write_bytes(t)
         r = subprocess.run([cbin, str(tmp_path / "O.CTL"), "combat",
-                            str(tmp_path / "C.DAX"), str(tmp_path / "T.CTL")],
+                            str(tmp_path / "C.DAX"), str(tmp_path / "T.CTL")]
+                           + (["cok"] if cok else []),
                            check=True, capture_output=True, text=True).stdout.strip()
         assert not r.startswith("ERR"), r
         assert (tmp_path / "O.CTL").read_bytes() == want, (kind, game)

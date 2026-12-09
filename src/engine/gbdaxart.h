@@ -35,10 +35,16 @@ long gbda_sprite(const unsigned char *block, long len,
  * colours at CLUT 144..159 (no FRUA floor tile uses them; FRUA's monster
  * icons are drawn there) and the block's tiles, 144 + index, in place of
  * the first. A block of no tiles leaves FRUA's tiles, with the colours.
+ * With `order` (norder entries), FRUA's tile k takes the block's tile
+ * order[k] instead, -1 keeping FRUA's (Champions' WILDCOM, gbda_cok_wild).
  * `out` needs `tlen` bytes; returns tlen or a GBDA_E code. */
 long gbda_combat(const unsigned char *block, long len,
                  const unsigned char *tmpl, long tlen,
+                 const signed char *order, unsigned norder,
                  unsigned char *out, long max);
+
+#define GBDA_COK_WILD_N 40
+extern const signed char gbda_cok_wild[GBDA_COK_WILD_N];
 
 /* The library's head: the GLIB header and offset table for `n` pictures
  * whose sizes are `size[]`, then entry 0, the id table (`id[k] + shift`

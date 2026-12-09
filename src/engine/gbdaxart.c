@@ -430,12 +430,21 @@ static unsigned long be32(const unsigned char *p)
 
 #define TILE 24
 
+/* gbdaxart.COK_WILD: Champions' WILDCOM tile for each of FRUA's 40
+ * wilderness tiles, matched by role; -1 keeps FRUA's (table, chair). */
+const signed char gbda_cok_wild[GBDA_COK_WILD_N] = {
+	0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 16, 13, 14, 15, 12, 14,
+	18, 19, 17, 29, 30, 33, 31, 32, 34, 33, 31, 20, 21, 18, 20, 19,
+	24, 18, 23, 25, -1, -1
+};
+
 long gbda_combat(const unsigned char *block, long len,
                  const unsigned char *tmpl, long tlen,
+                 const signed char *order, unsigned norder,
                  unsigned char *out, long max)
 {
 	unsigned long off[256];
-	unsigned      n, cnt, k, start, ncol, v;
+	unsigned      n, cnt, k, start, ncol, v, used;
 	long          i, pal;
 
 	if (block == NULL || len < 17 || (block[0] | block[1] << 8) != TILE
@@ -444,10 +453,14 @@ long gbda_combat(const unsigned char *block, long len,
 	n = block[8];
 	if (len != 17 + (long)n * TILE * TILE / 2)
 		return GBDA_EFRAME;
+	used = order ? norder : n;
+	for (k = 0; order && k < norder; k++)
+		if (order[k] >= (int)n)
+			return GBDA_EFRAME;
 	if (tlen < GBDA_HDR || memcmp(tmpl, "GLIB", 4) != 0)
 		return GBDA_EFRAME;
 	cnt = (unsigned)tmpl[8] << 8 | tmpl[9];
-	if (cnt < n + 1 || cnt > 255 || GBDA_HDR + 4L * (long)(cnt + 1) > tlen)
+	if (cnt < used + 1 || cnt > 255 || GBDA_HDR + 4L * (long)(cnt + 1) > tlen)
 		return GBDA_EFRAME;
 	for (k = 0; k <= cnt; k++) {
 		off[k] = be32(tmpl + GBDA_HDR + 4 * k);
@@ -467,10 +480,13 @@ long gbda_combat(const unsigned char *block, long len,
 	memcpy(out, tmpl, (size_t)tlen);
 	for (v = 0; v < 16; v++)
 		memcpy(out + pal + 8 + 3 * (CBASE + v - start), k_ega[v], 3);
-	for (k = 0; k < n; k++) {
+	for (k = 0; k < used; k++) {
 		unsigned long e = off[k + 1];
-		const unsigned char *src = block + 17 + (long)k * TILE * TILE / 2;
+		long          j = order ? order[k] : (long)k;
+		const unsigned char *src = block + 17 + j * TILE * TILE / 2;
 
+		if (j < 0)
+			continue;
 		if (off[k + 2] < e + 8 + TILE * TILE
 		 || ((unsigned)tmpl[e] << 8 | tmpl[e + 1]) != TILE
 		 || tmpl[e + 6] != TILE / 8 || (tmpl[e + 7] & 15) != 0)

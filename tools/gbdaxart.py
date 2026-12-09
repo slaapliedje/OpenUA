@@ -53,10 +53,16 @@ colours, and a block of no tiles gives FRUA's set with the EGA colours
 for the icons. The orders agree: Death Knights'
 25 DUNGCOM and 38 WILDCOM tiles are FRUA's first 25 and 38 (FRUA, after
 the Dark Queen, adds a cursor; a table and a chair), and so are
-Champions' 25 DUNGCOM tiles; Champions' 35 WILDCOM tiles are laid out
-otherwise: its wilderness is FRUA's set 1 with no tiles of the game's.
+Champions' 25 DUNGCOM tiles. Champions' 35 WILDCOM tiles are laid out
+otherwise (dead trees, red-brown mounds, a diagonal river), so its floor
+takes an ORDER (COK_WILD): FRUA's tile k becomes the game's tile
+COK_WILD[k], matched by role (crown, trunk, log, grass, rock, water,
+bare ground) so FRUA's field keeps its meaning; FRUA's table and chair
+(38, 39) stay FRUA's. The river cannot join as it does in DOS: FRUA's
+field lays its own water out.
 
-    python3 tools/gbdaxart.py DUNGCOM.DAX --combat SET1.CTL -o DUNG1120.CTL
+    python3 tools/gbdaxart.py DUNGCOM.DAX --combat SET1.CTL -o DUNG1121.CTL
+    python3 tools/gbdaxart.py WILDCOM.DAX --combat SET1.CTL --cok-wild -o WILD1121.CTL
 
 THE MONSTERS' COMBAT ICONS (--icons) are CPIC<n>.DAX: a block is one plain
 frame (the 17-byte header, items 1, 4 bits a pixel), 24 or 48 pixels each
@@ -233,16 +239,31 @@ def icon_library(blocks):
 TILE = 24                   # a combat tile's side
 
 
-def combat_set(block, template):
-    """A DUNGCOM/WILDCOM block over FRUA's set of that kind (the docstring)."""
+# Champions' WILDCOM tile for each of FRUA's 40 wilderness tiles (None:
+# FRUA's own), matched by role: crowns 0..5, trunks 6..9, logs, a bush,
+# grass, ponds, flowers, water and shore 21..28, rocks 29..35, bare
+# ground 36/37, FRUA's table and chair.
+COK_WILD = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 16, 13, 14, 15, 12, 14,
+            18, 19, 17, 29, 30, 33, 31, 32, 34, 33, 31, 20, 21, 18, 20, 19,
+            24, 18, 23, 25, None, None)
+
+
+def combat_set(block, template, order=None):
+    """A DUNGCOM/WILDCOM block over FRUA's set of that kind (the docstring).
+    With `order`, FRUA's tile k takes the block's tile order[k] (None keeps
+    FRUA's); without, tile k takes tile k for every tile the block has."""
     if len(block) < 17:
         raise DaxArtError("an empty block")
     h, w8 = struct.unpack_from("<HH", block, 0)
     n = block[8]
     if h != TILE or w8 != TILE // 8 or len(block) != 17 + n * TILE * TILE // 2:
         raise DaxArtError("not a block of 24 x 24 tiles")
+    if order is None:
+        order = range(n)
+    elif any(j is not None and not 0 <= j < n for j in order):
+        raise DaxArtError("the order names a tile the block lacks")
     t = art_convert.parse(template)
-    if t["magic"] != art_convert.GLIB or t["count"] < n + 1:
+    if t["magic"] != art_convert.GLIB or t["count"] < len(order) + 1:
         raise DaxArtError("the template has too few tiles")
     out = bytearray(template)
     pal = t["offsets"][0]
@@ -253,13 +274,15 @@ def combat_set(block, template):
     for i, c in enumerate(EGA):
         q = pal + 8 + 3 * (COMBAT_BASE + i - start)
         out[q:q + 3] = bytes(c)
-    for k in range(n):
+    for k, j in enumerate(order):
+        if j is None:
+            continue
         e = t["offsets"][k + 1]
         if (t["offsets"][k + 2] - e < 8 + TILE * TILE
                 or struct.unpack_from(">H", template, e)[0] != TILE
                 or template[e + 6] != TILE // 8 or template[e + 7] & 15 != 0):
             raise DaxArtError("template tile %d is not a raw 24 x 24 tile" % k)
-        src = block[17 + k * TILE * TILE // 2:]
+        src = block[17 + j * TILE * TILE // 2:]
         for i in range(TILE * TILE):
             b = src[i >> 1]
             out[e + 8 + i] = COMBAT_BASE + (b & 15 if i & 1 else b >> 4)
@@ -292,8 +315,9 @@ def main(argv):
             tmpl = fh.read()
         with open(argv[0], "rb") as fh:
             blk = ecl.dax_blocks(fh.read())[1]
+        order = COK_WILD if "--cok-wild" in argv else None
         with open(out, "wb") as fh:
-            fh.write(combat_set(blk, tmpl))
+            fh.write(combat_set(blk, tmpl, order))
         print("%s: %d tiles" % (out, blk[8]))
         return 0
     if "--icons" in argv:
