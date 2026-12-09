@@ -431,10 +431,16 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   and cancels the step with 0x7ec9 = 255; a NEWECL onto it runs vmRun1
   and searchLocation first (COAB sub_29677). Champions' 120/121 are
   FRUA's 248/249, which l579e would look for in BIGPIX
-  (`gbs_bigpic_is_games`). Champions' mark is its own square
-  (`gbs_ov_mark`, from l2cf4: white ring, black ring, yellow centre, CLUT
-  32..47, as DOS draws it); Death Knights' is not (its DOS capture shows
-  magenta) and is still FRUA's glyph. Fights use the game's own floor
+  (`gbs_bigpic_is_games`). The mark is the game's own 8 x 8 square
+  (`gbs_ov_mark`, from l2cf4, CLUT 32..47): Champions' rings white, black,
+  yellow; Death Knights' white, black (dark grey corners), magenta (dark
+  magenta corners), a yellow 2 x 2. The header's byte 38 is the COLUMN
+  (l2cf4, jt171), 37 the row; it keeps what it covers and
+  `gbs_ov_unmark` puts that back (jt928's backing store never held the
+  map). Port and DOS match pixel for pixel on Death Knights' save G
+  (23,1) and a step west, and Champions' save C at the outpost (DOSBox
+  Ctrl+F5 raw captures; Champions' first step anywhere is the caravan).
+  Fights use the game's own floor
   (FRUA set 122, DUNG1122/WILD1122.CTL built into the design by
   gbda_combat from DUNGCOM/WILDCOM.DAX over FRUA's set 1, reference
   gbdaxart.py combat_set; the game's EGA colours at CLUT 144..159,
