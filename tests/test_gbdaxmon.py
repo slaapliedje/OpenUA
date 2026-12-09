@@ -185,7 +185,11 @@ def test_cok_terrain(cbin, tmp_path):
 def test_cok_terrain_refused(cbin, tmp_path):
     bad = bytearray(good_terrain())
     bad[4 * 9 + 3] = 77                  # entry 9 is not tile 8
-    for image in (terrain_image(bad, 0), bytes(1024)):
+    bad0 = bytearray(good_terrain())
+    bad0[2] = 0                          # entry 0 is not (1, 0, 255, 0)
+    longer = terrain_image(good_terrain(), 0) + bytes(16)
+    for image in (terrain_image(bad, 0), terrain_image(bad0, 0), bytes(1024),
+                  longer):
         exe, _ = exepack(image, len(image) - 32)
         with pytest.raises(G.GbDaxMonError):
             G.cok_terrain(exe)
