@@ -62,6 +62,11 @@ int gbx_dkk_shops(const unsigned char *img, long len,
  * height and tile, and its field's city flags (gbdaxmon.py cok_terrain).
  * 0, or GBX_ESHORT when the image is not Champions'. */
 #define GBX_COK_TERRAIN 66
+/* Death Knights' combat terrain table, Champions' layout (gbdaxmon.py
+ * dkk_terrain). */
+#define GBX_DKK_TERRAIN 70
+int gbx_dkk_terrain(const unsigned char *img, long len,
+                    unsigned char t[GBX_DKK_TERRAIN * 4]);
 int gbx_cok_terrain(const unsigned char *img, long len,
                     unsigned char t[GBX_COK_TERRAIN * 4], unsigned char *flags);
 

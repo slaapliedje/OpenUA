@@ -230,6 +230,25 @@ int gbx_cok_terrain(const unsigned char *img, long len,
 	return 0;
 }
 
+/* Death Knights' combat terrain table (GAME.OVR 0xbf25 reads byte 3 at
+ * DS:0x4423 + 4v), Champions' layout; the same check. */
+int gbx_dkk_terrain(const unsigned char *img, long len,
+                    unsigned char t[GBX_DKK_TERRAIN * 4])
+{
+	const unsigned char *p = img + DKK_DS + 0x4420;
+	int v;
+
+	if (len != DKK_IMAGE)
+		return GBX_ESHORT;
+	if (p[0] != 1 || p[1] != 0 || p[2] != 255 || p[3] != 0)
+		return GBX_ESHORT;
+	for (v = 1; v < 26; v++)
+		if (p[4 * v + 3] != v - 1)
+			return GBX_ESHORT;
+	memcpy(t, p, GBX_DKK_TERRAIN * 4);
+	return 0;
+}
+
 /* ---- items ------------------------------------------------------------ */
 
 static unsigned char spell(unsigned char b)

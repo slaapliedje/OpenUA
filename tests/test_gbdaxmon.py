@@ -196,6 +196,48 @@ def test_cok_terrain_refused(cbin, tmp_path):
         assert run(cbin, "terrain", write(tmp_path, "START.EXE", exe)) == ["ERR -1"]
 
 
+def dkk_terrain_image(entries):
+    image = bytearray(G.DKK_IMAGE)
+    t = G.DKK_DS + 0x4420
+    image[t:t + len(entries)] = bytes(entries)
+    return bytes(image)
+
+
+def good_dkk_terrain():
+    e = bytearray((1, 0, 255, 0))
+    for v in range(1, G.DKK_TERRAIN):
+        e += bytes((v % 5, v % 3, v % 7, v - 1 if v < 26 else 150 - v))
+    return bytes(e)
+
+
+def test_dkk_terrain(cbin, tmp_path):
+    exe, _ = exepack(dkk_terrain_image(good_dkk_terrain()), G.DKK_IMAGE - 32)
+    assert G.dkk_terrain(exe) == good_dkk_terrain()
+    out = run(cbin, "dkkterrain", write(tmp_path, "START.EXE", exe))
+    assert out == [good_dkk_terrain().hex()]
+
+
+def test_dkk_terrain_refused(cbin, tmp_path):
+    bad = bytearray(good_dkk_terrain())
+    bad[4 * 25 + 3] = 9                  # entry 25 is not tile 24
+    bad0 = bytearray(good_dkk_terrain())
+    bad0[0] = 2                          # entry 0 is not (1, 0, 255, 0)
+    longer = dkk_terrain_image(good_dkk_terrain()) + bytes(16)
+    cok = terrain_image(good_terrain(), 0)   # Champions' image is not it
+    for image in (dkk_terrain_image(bad), dkk_terrain_image(bad0), longer, cok):
+        exe, _ = exepack(image, len(image) - 32)
+        with pytest.raises(G.GbDaxMonError):
+            G.dkk_terrain(exe)
+        assert run(cbin, "dkkterrain", write(tmp_path, "START.EXE", exe)) == ["ERR -1"]
+
+
+def test_real_dkk_terrain(cbin):
+    exe = os.path.join(game("DKKRAW"), "START.EXE")
+    t = G.dkk_terrain(open(exe, "rb").read())
+    assert t[4 * 26:4 * 28] == bytes((2, 2, 0, 38, 1, 1, 0, 39))
+    assert run(cbin, "dkkterrain", exe) == [t.hex()]
+
+
 def test_real_cok_terrain(cbin):
     exe = os.path.join(game("COKRAW"), "START.EXE")
     t, f = G.cok_terrain(open(exe, "rb").read())

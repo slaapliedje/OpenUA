@@ -242,6 +242,27 @@ def dkk_shops(start_exe):
     return out
 
 
+DKK_TERRAIN = 70       # entries of its combat terrain table
+
+
+def dkk_terrain(start_exe):
+    """Death Knights' combat terrain table: 70 entries of 4 bytes, laid out
+    as Champions' (cok_terrain), at DS:0x4420 (GAME.OVR 0xbf25 reads byte
+    3 at DS:0x4423 + 4v). It is FRUA's -27848 table but for entries 27..29:
+    27, the chair its dungeon builder puts beside a table, is tile 39 where
+    FRUA's is 14, and 28 and 29 are tiles 14 and 13 where FRUA's are 13
+    and 12. Entry 0 is (1, 0, 255, 0) and entries 1..25 are tiles 0..24,
+    the check that this is the table."""
+    img = unexepack(start_exe)
+    if len(img) != DKK_IMAGE:
+        raise GbDaxMonError("not Death Knights' START.EXE")
+    t = img[DKK_DS + 0x4420:DKK_DS + 0x4420 + 4 * DKK_TERRAIN]
+    if t[:4] != bytes((1, 0, 255, 0)) or any(t[4 * v + 3] != v - 1
+                                             for v in range(1, 26)):
+        raise GbDaxMonError("no terrain table")
+    return bytes(t)
+
+
 COK_IMAGE = 65568      # Champions' START.EXE load image (gbrules.py)
 COK_DS = 0xbc60        # ... where its data segment starts
 COK_TERRAIN = 66       # entries of its combat terrain table

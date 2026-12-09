@@ -107,6 +107,18 @@ int main(int argc, char **argv)
 		printf("%d\n", f);
 		return 0;
 	}
+	if (strcmp(argv[1], "dkkterrain") == 0) {
+		static unsigned char t[GBX_DKK_TERRAIN * 4];
+		long m = gbx_unexepack(a, slurp(argv[2], a, sizeof a), b, sizeof b);
+		int  k;
+
+		if (m < 0 || (k = gbx_dkk_terrain(b, m, t)) != 0) {
+			printf("ERR %ld\n", m < 0 ? m : (long)k);
+			return 0;
+		}
+		hex(t, GBX_DKK_TERRAIN * 4);
+		return 0;
+	}
 	if (strcmp(argv[1], "source") == 0) {
 		printf("%d\n", gbx_word_source(atoi(argv[2])));
 		return 0;
