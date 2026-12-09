@@ -112751,6 +112751,14 @@ static void gbs_seed(void)
 
 		if (lvl != NULL && x >= 0 && x < lvl[3] && y >= 0 && y < lvl[2])
 			wall = (unsigned short)jt285((short)(lvl[3] * y + x), (short)(f * 2));
+		/* Outside a dungeon with no 3D map loaded since the new game
+		 * (0x4bc5 still 0: only LOAD_FILES in a dungeon loads one, COAB
+		 * CMD_LoadFiles) the game reads its empty map: wall and
+		 * descriptor 0, in DOS's saves on the overland and in Gargath
+		 * (Death Knights' C, E, G). The engine's level is another map. */
+		if (ecl_peek(&g_gbs_vm, GBS1_CELL_DUNGEON) == 0
+		    && ecl_peek(&g_gbs_vm, GBS1_CELL_MAP) == 0)
+			wall = 0, d = 0;
 		ecl_poke(&g_gbs_vm, GBS1_X, (unsigned short)x);
 		ecl_poke(&g_gbs_vm, GBS1_Y, (unsigned short)y);
 		ecl_poke(&g_gbs_vm, GBS1_FACING, (unsigned short)f);
