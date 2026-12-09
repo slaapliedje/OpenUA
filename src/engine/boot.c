@@ -113162,22 +113162,23 @@ done:
 /* Champions' and Death Knights' combat floors: DUNGCOM.DAX's (WILDCOM.DAX's)
  * one block of 24 x 24 tiles over FRUA's own DungCom (WildCom) set 1
  * (gbda_combat, reference gbdaxart.py combat_set), written once into the
- * design as set 121, DUNG1121.CTL (WILD1121.CTL), the per-set override
+ * design as set 122, DUNG1122.CTL (WILD1122.CTL), the per-set override
  * l33ac looks for, the EGA colours at CLUT 144..159, where the games'
- * monster icons are drawn too. (Set 120 had them at 32..47: a set the
- * engine finds is used as it is, so the number moved with the colours.) Both games' DUNGCOM tiles are FRUA's first 25 in its
- * order and Death Knights' WILDCOM tiles its first 38; Champions' 35
- * WILDCOM tiles are laid out otherwise, so its WILD1121 is FRUA's set 1
- * with none of the game's tiles, only the EGA colours for the icons. A set that cannot be made
+ * monster icons are drawn too. A set the engine finds is used as it is,
+ * so the number moves when what goes into a set changes (120: colours at
+ * 32..47; 121: Champions' wilderness was FRUA's tiles). Both games'
+ * DUNGCOM tiles are FRUA's first 25 in its order and Death Knights'
+ * WILDCOM tiles its first 38; Champions' 35 WILDCOM tiles are laid out
+ * otherwise and go in by role (gbda_cok_wild). A set that cannot be made
  * stays FRUA's. 1 when the set is there. */
-#define GBS1_COMBAT_SET 121
+#define GBS1_COMBAT_SET 122
 static signed char g_gbs1_combat_made[2];   /* 0 not tried, 1 made, -1 failed */
 
 static int gbs1_combat_set(int wild)
 {
 	static const char *const dax_name[2] = { "DUNGCOM.DAX", "WILDCOM.DAX" };
 	static const char *const lib_name[2] = { "DUNGCOM.CTL", "WILDCOM.CTL" };
-	static const char *const set_name[2] = { "DUNG1121.CTL", "WILD1121.CTL" };
+	static const char *const set_name[2] = { "DUNG1122.CTL", "WILD1122.CTL" };
 	unsigned char *tmpl = NULL, *out = NULL, *blk = NULL;
 	char           path[210];
 	short          refnum;
@@ -113201,14 +113202,7 @@ static int gbs1_combat_set(int wild)
 	blk = (unsigned char *)NewPtr(0x10000L);
 	if (tmpl == NULL || out == NULL || blk == NULL)
 		goto done;
-	if (wild && g_gbs_dialect != ECL_GEN1_DOK) {
-		/* Champions' order is not FRUA's: a block of no tiles */
-		memset(blk, 0, 17);
-		blk[0] = 24;
-		blk[2] = 3;
-		bl = 17;
-	} else
-		bl = gbs_dax_file_block(dax_name[wild], 1, blk, 0x10000L);
+	bl = gbs_dax_file_block(dax_name[wild], 1, blk, 0x10000L);
 	tl = dax_side(lib_name[wild], NULL, tmpl, 0x40000L);    /* FRUA's own */
 	if (bl <= 0 || tl < 32 || memcmp(tmpl, "GLIB", 4) != 0)
 		goto done;
@@ -113231,7 +113225,12 @@ static int gbs1_combat_set(int wild)
 
 		if (b > (unsigned long)tl || a >= b || b - a > 0x10000UL)
 			goto done;
-		ol = gbda_combat(blk, bl, tmpl + a, (long)(b - a), out, 0x10000L);
+		/* Champions' WILDCOM order is not FRUA's: matched by role */
+		int cok = wild && g_gbs_dialect != ECL_GEN1_DOK;
+
+		ol = gbda_combat(blk, bl, tmpl + a, (long)(b - a),
+		                 cok ? gbda_cok_wild : NULL,
+		                 cok ? GBDA_COK_WILD_N : 0, out, 0x10000L);
 	}
 	if (ol > 0 && gbs_write_file(path, out, ol)) {
 		dbg_file_str("gbs: combat floor written: ", set_name[wild]);
