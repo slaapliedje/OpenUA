@@ -62,8 +62,26 @@ floor is WILDCOM's tiles 0..33 as they are (COK_WILD; 33 is never loaded
 in DOS, and no Champions field uses it) and RANDCOM's at 34..39
 (COK_RAND), cok_wild_set.
 
-    python3 tools/gbdaxart.py DUNGCOM.DAX --combat SET1.CTL -o DUNG1123.CTL
-    python3 tools/gbdaxart.py WILDCOM.DAX --combat SET1.CTL --cok-rand RANDCOM.DAX -o WILD1123.CTL
+A DUNGEON floor goes over FRUA's WILDCOM set, not its DungCom one
+(dungeon_set): FRUA's DungCom set 1 has 26 tiles, and both games' dungeon
+fights name tiles past them. Their builder (Death Knights' GAME.OVR
+0xc606, Champions' 0xe1d0..; COAB SetupDungeonFloor) is FRUA's l3540
+pass for pass but for a last one FRUA dropped, a table on a square whose
+map byte (plane 2) has bit 0x40 and chairs beside it, terrain entries 26
+and 27. Champions loads RANDCOM's six at 34..39 in every fight (GAME.OVR
+0xf1c3), and its table and chair are RANDCOM's first two; Death Knights'
+entries name tiles 38 and 39, which it never loads in a dungeon (DUNGCOM
+is 25 tiles), and FRUA's wilderness set has its own table and chair
+there, drawn on grass. So Champions' dungeon floor is DUNGCOM's 25 tiles
+then RANDCOM's at 34..39; Death Knights' is DUNGCOM's, with FRUA's table
+and chair put on its floor (tile 22) wherever they show FRUA's grass
+(tile 37, the one they were drawn over; dkk_furniture). That picture is
+this port's choice: what DOS draws there was never loaded.
+
+    python3 tools/gbdaxart.py DUNGCOM.DAX --dungeon WILDSET1.CTL [--cok-rand RANDCOM.DAX] -o DUNG1124.CTL
+
+    python3 tools/gbdaxart.py DUNGCOM.DAX --combat SET1.CTL -o DUNG1124.CTL
+    python3 tools/gbdaxart.py WILDCOM.DAX --combat SET1.CTL --cok-rand RANDCOM.DAX -o WILD1124.CTL
 
 THE MONSTERS' COMBAT ICONS (--icons) are CPIC<n>.DAX: a block is one plain
 frame (the 17-byte header, items 1, 4 bits a pixel), 24 or 48 pixels each
@@ -293,6 +311,45 @@ def cok_wild_set(wild, rand, template):
     return combat_set(rand, combat_set(wild, template, COK_WILD), COK_RAND)
 
 
+# Death Knights' table and chair (its terrain entries 26 and 27), and the
+# tiles they are put on: FRUA's grass under them, and the dungeon's floor.
+FURNITURE = (38, 39)
+GRASS = 37
+FLOOR = 22
+
+
+def dkk_furniture(glib):
+    """FRUA's table and chair (tiles 38, 39 of its wilderness set) on the
+    floor: each pixel that is FRUA's grass tile's there becomes the floor
+    tile's (the docstring)."""
+    t = art_convert.parse(glib)
+    if t["magic"] != art_convert.GLIB or t["count"] < max(FURNITURE) + 2:
+        raise DaxArtError("the set has too few tiles")
+    off = t["offsets"]
+    for k in FURNITURE + (GRASS, FLOOR):
+        e = off[k + 1]
+        if (off[k + 2] - e < 8 + TILE * TILE
+                or struct.unpack_from(">H", glib, e)[0] != TILE
+                or glib[e + 6] != TILE // 8 or glib[e + 7] & 15 != 0):
+            raise DaxArtError("tile %d is not a raw 24 x 24 tile" % k)
+    out = bytearray(glib)
+    g, f = off[GRASS + 1] + 8, off[FLOOR + 1] + 8
+    for k in FURNITURE:
+        e = off[k + 1] + 8
+        for i in range(TILE * TILE):
+            if out[e + i] == out[g + i]:
+                out[e + i] = out[f + i]
+    return bytes(out)
+
+
+def dungeon_set(dung, template, rand=None):
+    """A dungeon floor over FRUA's wilderness set (the docstring):
+    DUNGCOM's tiles, then Champions' RANDCOM at 34..39, or Death Knights'
+    table and chair on its floor."""
+    out = combat_set(dung, template)
+    return combat_set(rand, out, COK_RAND) if rand is not None else dkk_furniture(out)
+
+
 def archive_blocks(paths):
     """The blocks of the archives in their order, an id seen before left out
     (the engine's order: each archive read once, front to back)."""
@@ -327,6 +384,19 @@ def main(argv):
             data = combat_set(blk, tmpl)
         with open(out, "wb") as fh:
             fh.write(data)
+        print("%s: %d tiles" % (out, blk[8]))
+        return 0
+    if "--dungeon" in argv:
+        with open(argv[argv.index("--dungeon") + 1], "rb") as fh:
+            tmpl = fh.read()
+        with open(argv[0], "rb") as fh:
+            blk = ecl.dax_blocks(fh.read())[1]
+        rand = None
+        if "--cok-rand" in argv:
+            with open(argv[argv.index("--cok-rand") + 1], "rb") as fh:
+                rand = ecl.dax_blocks(fh.read())[1]
+        with open(out, "wb") as fh:
+            fh.write(dungeon_set(blk, tmpl, rand))
         print("%s: %d tiles" % (out, blk[8]))
         return 0
     if "--icons" in argv:

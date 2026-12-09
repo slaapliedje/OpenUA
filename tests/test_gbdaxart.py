@@ -297,6 +297,87 @@ def test_real_combat_sets_match_reference(cbin, tmp_path):
         assert (tmp_path / "O.CTL").read_bytes() == want, (kind, game)
 
 
+def c_dungeon(cbin, tmp_path, block, tmpl, rand=None):
+    (tmp_path / "C.DAX").write_bytes(dax([(1, block)]))
+    (tmp_path / "T.CTL").write_bytes(tmpl)
+    if rand is not None:
+        (tmp_path / "R.DAX").write_bytes(dax([(1, rand)]))
+    return subprocess.run([cbin, str(tmp_path / "O.CTL"), "dungeon",
+                           str(tmp_path / "C.DAX"), str(tmp_path / "T.CTL")]
+                          + ([str(tmp_path / "R.DAX")] if rand is not None else []),
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+def test_synthetic_dungeon_sets_match_reference(cbin, tmp_path):
+    rnd = random.Random(21)
+    b, t, r = tile_block(rnd, 25), template(rnd, 40, 0), tile_block(rnd, 6)
+    for rand in (None, r):
+        out = c_dungeon(cbin, tmp_path, b, t, rand)
+        assert not out.startswith("ERR"), out
+        assert ((tmp_path / "O.CTL").read_bytes()
+                == gbdaxart.dungeon_set(b, t, rand)), rand is None
+
+
+def test_dkk_furniture_goes_on_the_floor():
+    """Death Knights': DUNGCOM's tiles at 0..24, and the table and chair
+    take the floor tile's pixel exactly where they show the grass tile's;
+    Champions': RANDCOM's six at 34..39 and nothing else moved."""
+    rnd = random.Random(22)
+    b, t, r = tile_block(rnd, 25), template(rnd, 40, 0), tile_block(rnd, 6)
+    src = art_convert.parse(t)["entries"]
+    grass = src[1 + 37][8:]
+    for k in (38, 39):          # half the pixels are grass
+        e = bytearray(src[1 + k])
+        for i in range(0, 576, 2):
+            e[8 + i] = grass[i]
+        src[1 + k] = bytes(e)
+    t = gbdaxart._glib(src, b"TILE")
+    out = art_convert.parse(gbdaxart.dungeon_set(b, t))["entries"]
+    floor = out[1 + 22][8:]
+
+    def px(blk, j):
+        return [144 + n for c in blk[17 + 288 * j:17 + 288 * (j + 1)]
+                for n in (c >> 4, c & 15)]
+    assert list(floor) == px(b, 22)
+    for k in (38, 39):
+        want = [floor[i] if src[1 + k][8 + i] == grass[i] else src[1 + k][8 + i]
+                for i in range(576)]
+        assert list(out[1 + k][8:]) == want
+        assert any(out[1 + k][8 + i] != floor[i] for i in range(1, 576, 2))
+    assert out[1 + 37] == src[1 + 37] and out[1 + 30] == src[1 + 30]
+    cok = art_convert.parse(gbdaxart.dungeon_set(b, t, r))["entries"]
+    for k in range(40):
+        want = px(b, k) if k < 25 else px(r, k - 34) if k >= 34 else list(src[1 + k][8:])
+        assert list(cok[1 + k][8:]) == want, k
+
+
+def test_dkk_furniture_refuses_a_short_set(cbin, tmp_path):
+    """FRUA's DungCom set has 26 tiles: no table and chair to put down."""
+    rnd = random.Random(23)
+    b, t = tile_block(rnd, 25), template(rnd, 26, 0)
+    with pytest.raises(gbdaxart.DaxArtError):
+        gbdaxart.dungeon_set(b, t)
+    assert c_dungeon(cbin, tmp_path, b, t).startswith("ERR")
+
+
+@pytest.mark.skipif(not os.path.isdir(GAMES[1])
+                    or not os.path.exists(os.path.join(FRUA, "WILDCOM.CTL")),
+                    reason="the games are not on this machine")
+def test_real_dungeon_sets_match_reference(cbin, tmp_path):
+    t = art_convert.parse(open(os.path.join(FRUA, "WILDCOM.CTL"), "rb").read())["entries"][1]
+    for game in GAMES:
+        with open(os.path.join(game, "DUNGCOM.DAX"), "rb") as f:
+            b = ecl.dax_blocks(f.read())[1]
+        rpath = os.path.join(game, "RANDCOM.DAX")
+        rand = None
+        if os.path.exists(rpath):
+            with open(rpath, "rb") as f:
+                rand = ecl.dax_blocks(f.read())[1]
+        out = c_dungeon(cbin, tmp_path, b, t, rand)
+        assert not out.startswith("ERR"), out
+        assert (tmp_path / "O.CTL").read_bytes() == gbdaxart.dungeon_set(b, t, rand), game
+
+
 def icon_block(rnd, h, w8):
     return struct.pack("<HHHHB", h, w8, 0, 0, 1) + bytes(8) + bytes(
         rnd.choice((0, 0, rnd.randrange(256))) for _ in range(h * w8 * 4))

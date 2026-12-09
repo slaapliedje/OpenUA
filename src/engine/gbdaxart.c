@@ -444,6 +444,49 @@ const signed char gbda_cok_rand[GBDA_COK_WILD_N] = {
 	0, 1, 2, 3, 4, 5
 };
 
+/* gbdaxart.FURNITURE / GRASS / FLOOR */
+#define DKK_TABLE 38
+#define DKK_CHAIR 39
+#define DKK_GRASS 37
+#define DKK_FLOOR 22
+
+long gbda_dkk_furniture(unsigned char *glib, long len)
+{
+	static const unsigned char tiles[4] = { DKK_TABLE, DKK_CHAIR, DKK_GRASS, DKK_FLOOR };
+	unsigned long off[DKK_CHAIR + 2];
+	unsigned      cnt, k;
+	long          i;
+
+	if (len < GBDA_HDR || memcmp(glib, "GLIB", 4) != 0)
+		return GBDA_EFRAME;
+	cnt = (unsigned)glib[8] << 8 | glib[9];
+	if (cnt < DKK_CHAIR + 2 || GBDA_HDR + 4L * (DKK_CHAIR + 2) > len)
+		return GBDA_EFRAME;
+	for (k = 0; k < DKK_CHAIR + 2; k++) {
+		off[k] = be32(glib + GBDA_HDR + 4 * k);
+		if (off[k] > (unsigned long)len || (k && off[k] < off[k - 1]))
+			return GBDA_EFRAME;
+	}
+	for (k = 0; k < 4; k++) {
+		unsigned long e = off[tiles[k] + 1];
+
+		if (off[tiles[k] + 2] < e + 8 + TILE * TILE
+		 || ((unsigned)glib[e] << 8 | glib[e + 1]) != TILE
+		 || glib[e + 6] != TILE / 8 || (glib[e + 7] & 15) != 0)
+			return GBDA_EFRAME;
+	}
+	for (k = 0; k < 2; k++) {
+		unsigned char       *t = glib + off[tiles[k] + 1] + 8;
+		const unsigned char *g = glib + off[DKK_GRASS + 1] + 8;
+		const unsigned char *f = glib + off[DKK_FLOOR + 1] + 8;
+
+		for (i = 0; i < TILE * TILE; i++)
+			if (t[i] == g[i])
+				t[i] = f[i];
+	}
+	return len;
+}
+
 long gbda_combat(const unsigned char *block, long len,
                  const unsigned char *tmpl, long tlen,
                  const signed char *order, unsigned norder,

@@ -13,6 +13,8 @@
  *   gbdaxart_host <OUT> combat <file.DAX> <TEMPLATE>
  *
  * writes gbda_combat of the archive's block 1 over the template set.
+ *   gbdaxart_host <OUT> dungeon <DUNGCOM.DAX> <WILDSET> [RANDCOM.DAX]
+ * writes a dungeon floor over a wilderness set (gbdaxart.dungeon_set).
  *
  *   gbdaxart_host <OUT> icons <file.DAX>
  *
@@ -66,6 +68,44 @@ int main(int argc, char **argv)
 			}
 		} else
 			m = gbda_combat(blk, bl, t, tl, NULL, 0, out, (long)sizeof out);
+		if (m < 0) {
+			printf("ERR %ld 1\n", m);
+			return 0;
+		}
+		if ((o = fopen(argv[1], "wb")) == NULL)
+			return 2;
+		fwrite(out, 1, (size_t)m, o);
+		fclose(o);
+		printf("%ld\n", m);
+		return 0;
+	}
+	if ((argc == 5 || argc == 6) && strcmp(argv[2], "dungeon") == 0) {
+		/* a dungeon floor over a wilderness set: DUNGCOM, then
+		 * Champions' RANDCOM (argv[5]) or Death Knights' furniture */
+		static unsigned char t[1 << 18], out[1 << 18];
+		long tl, bl, m;
+
+		if ((fh = fopen(argv[3], "rb")) == NULL)
+			return 2;
+		dl[0] = (long)fread(d[0], 1, sizeof d[0], fh);
+		fclose(fh);
+		if ((fh = fopen(argv[4], "rb")) == NULL)
+			return 2;
+		tl = (long)fread(t, 1, sizeof t, fh);
+		fclose(fh);
+		bl = gbdax_block(d[0], dl[0], 1, blk, (long)sizeof blk);
+		m = gbda_combat(blk, bl, t, tl, NULL, 0, out, (long)sizeof out);
+		if (m > 0 && argc == 6) {
+			if ((fh = fopen(argv[5], "rb")) == NULL)
+				return 2;
+			dl[1] = (long)fread(d[1], 1, sizeof d[1], fh);
+			fclose(fh);
+			memcpy(t, out, (size_t)m);
+			bl = gbdax_block(d[1], dl[1], 1, blk, (long)sizeof blk);
+			m = gbda_combat(blk, bl, t, m, gbda_cok_rand,
+			                GBDA_COK_WILD_N, out, (long)sizeof out);
+		} else if (m > 0)
+			m = gbda_dkk_furniture(out, m);
 		if (m < 0) {
 			printf("ERR %ld 1\n", m);
 			return 0;

@@ -48,6 +48,12 @@ long gbda_combat(const unsigned char *block, long len,
 extern const signed char gbda_cok_wild[GBDA_COK_WILD_N];
 extern const signed char gbda_cok_rand[GBDA_COK_WILD_N];
 
+/* Death Knights' dungeon floor (gbdaxart.dkk_furniture), in place over a
+ * gbda_combat output on FRUA's wilderness set: its table and chair, tiles
+ * 38 and 39, put on the floor (tile 22) wherever they show FRUA's grass
+ * (tile 37). Returns len or a GBDA_E code. */
+long gbda_dkk_furniture(unsigned char *glib, long len);
+
 /* The library's head: the GLIB header and offset table for `n` pictures
  * whose sizes are `size[]`, then entry 0, the id table (`id[k] + shift`
  * against entry k + 1), into `out`. Returns the bytes written; the
