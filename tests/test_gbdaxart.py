@@ -219,6 +219,21 @@ def test_combat_set_in_an_order():
     assert all(j is None or 0 <= j < 35 for j in gbdaxart.COK_WILD)
 
 
+def test_c_refuses_an_order_past_the_block(cbin, tmp_path):
+    """Champions' order names tile 34: a block of 34 tiles is refused, as
+    the reference refuses it."""
+    rnd = random.Random(9)
+    b, t = tile_block(rnd, 34), template(rnd, 40, 0)
+    with pytest.raises(gbdaxart.DaxArtError):
+        gbdaxart.combat_set(b, t, gbdaxart.COK_WILD)
+    (tmp_path / "C.DAX").write_bytes(dax([(1, b)]))
+    (tmp_path / "T.CTL").write_bytes(t)
+    r = subprocess.run([cbin, str(tmp_path / "O.CTL"), "combat",
+                        str(tmp_path / "C.DAX"), str(tmp_path / "T.CTL"), "cok"],
+                       check=True, capture_output=True, text=True).stdout.strip()
+    assert r.startswith("ERR"), r
+
+
 def test_combat_set_tiles_and_colours():
     """The block's tiles are 144 + index, the EGA colours at 144..159; the
     rest of the palette and FRUA's later tiles are as they were."""
