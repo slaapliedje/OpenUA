@@ -458,9 +458,14 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   for any other fight (`gbs1_terrain`), and its builder
   (`gbs1_cok_field`): its city is always 15, flags 0x04, so no river,
   trees at 8 in 100 (a top 1d6 + 0x1f, a foot 1d4 + 0x25, where COAB's
-  are d5) and the 30..69 scatter band. Death Knights still fights on
-  FRUA's table and outdoor field (l3ef6) over its own tiles in FRUA's
-  order; its own table (START.EXE, a different one) is not read. Allies come in the monster record (side byte 0, NPC
+  are d5) and the 30..69 scatter band. DEATH KNIGHTS' outdoor field IS
+  FRUA's (l3ef6's passes = GAME.OVR 0xc7c0..0xce3a, constant for
+  constant; its city table DS:0x3ae = FRUA's -7914, its tree mask 2 =
+  -8584, its terrain table's entries 32..69 = FRUA's), over its own
+  tiles in FRUA's order, on two inputs of its own (`g_gbs1_dkk_field`):
+  city 15 (0xce26, flags 0x04) where FRUA reads -28006[418], and the
+  river from script cell 0x4bf3 (area byte 0xf3; the overland script
+  sets it on a river square) where FRUA reads -28006[51]. Allies come in the monster record (side byte 0, NPC
   morale; Death Knights' Solamnic Knight, monster 64) and keep it. A
   knight LEADS an ally as a fight begins (FRUA's jt542/l5392, whose
   FRUA leader is a paladin by level; `g_rules->leadership` makes it a
