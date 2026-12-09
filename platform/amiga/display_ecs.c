@@ -1000,6 +1000,8 @@ short                  ecs_pal_cache = 1;       /* video.cfg palcache=off; exter
  *     palette words (the alternation's common case: same content classes,
  *     different RGB). */
 #define ERC_N 6
+#define ERC_BADDIST 4800L /* a pixel this far (40 a gun) from its slot ... */
+#define ERC_BADPIX  640L  /* ... and more such pixels than 1% of the screen */
 struct erc_ent {
 	ULONG         clut_h;
 	short         valid;
@@ -1192,6 +1194,65 @@ static void ecs_reband(short defer)
 			}
 		}
 	}
+	/* ★ A CLUT HIT IS FOR THE SAME KIND OF FRAME, NOT A NEW PICTURE. The
+	 * key is the CLUT alone, and the Gold Box games' pictures all install
+	 * the same sixteen EGA colours at 32..47, so the cut made for the first
+	 * picture (Death Knights' Lady Maya) came back for every later one. Her
+	 * picture holds brown and red in a few pixels, so her cut merged them
+	 * into grey and magenta, and Sir Karl, who is mostly brown and red,
+	 * wore that. Counting the indices the cut never saw (the ST's
+	 * ST_PC_NEWMAX) misses it, since she had them. So measure what the cut
+	 * would do to THIS frame: each pixel's colour against the slot it
+	 * would get (the cut's own remap, or the nearest slot for an index it
+	 * never saw, as the patch below gives). More than ERC_BADPIX pixels
+	 * off by more than ERC_BADDIST, and the frame is cut afresh, the stale
+	 * entry dropped and the new cut stored in its place. A fresh cut of a
+	 * frame leaves almost none. */
+	if (rhit >= 0) {
+		static unsigned short cnt[ECS_NBANDS][256];
+		const struct erc_ent *e = &s_erc[rhit];
+		const unsigned char  *px = s_chunky;
+		long  bad = 0;
+		short y, x, bnd, c;
+
+		memset(cnt, 0, sizeof cnt);
+		for (y = 0; y < ECS_H; y++) {
+			unsigned short *cb = cnt[y / ECS_RPB];
+
+			for (x = 0; x < ECS_W; x++)
+				cb[*px++]++;
+		}
+		for (bnd = 0; bnd < ECS_NBANDS; bnd++) {
+			const unsigned char *bpal = e->pal + (long)bnd * ECS_NCOL * 3;
+
+			for (c = 0; c < 256; c++) {
+				long d;
+
+				if (cnt[bnd][c] == 0)
+					continue;
+				if (e->used[c]) {
+					d = e_coldist(s_clut + (long)c * 3,
+					              bpal + (long)e->rem[(long)bnd * 256 + c] * 3);
+				} else {
+					short sl;
+
+					d = 0x7fffffffL;
+					for (sl = 0; sl < ECS_NCOL; sl++) {
+						long t = e_coldist(s_clut + (long)c * 3,
+						                   bpal + (long)sl * 3);
+						if (t < d) d = t;
+					}
+				}
+				if (d > ERC_BADDIST)
+					bad += cnt[bnd][c];
+			}
+		}
+		if (bad > ERC_BADPIX) {
+			dbg_log_num("ecs: CLUT-cache entry stale, pixels off = ", bad);
+			s_erc[rhit].valid = 0;
+			rhit = -1;
+		}
+	}
 	if (hit >= 0 && epc_read_blob(hit)) {
 		TL_KIND(1);
 #ifdef FRUA_ECSTRACE
@@ -1326,7 +1387,12 @@ static void ecs_reband(short defer)
 		short slot, k;
 		struct erc_ent *e;
 
-		if (s_erc_n < ERC_N) {
+		for (slot = 0; slot < s_erc_n; slot++)
+			if (!s_erc[slot].valid)
+				break;                  /* a dropped stale entry */
+		if (slot < s_erc_n) {
+			/* reuse it */
+		} else if (s_erc_n < ERC_N) {
 			slot = s_erc_n++;
 		} else {
 			slot = s_erc_mru[ERC_N - 1];    /* evict the LRU */
