@@ -112921,12 +112921,15 @@ static short gbs_ov_picture(void)
 }
 
 /* Champions' party mark on its overland, drawn where l2cf4 draws FRUA's
- * glyph (jt119 has saved what is under it, jt928 puts that back): a
+ * glyph (it keeps what it covers, which gbs_ov_unmark puts back): a
  * square one cell across, its outer ring white, the next black, the rest
  * yellow, as DOS shows it (8 x 8: a yellow 4 x 4). The map is a big
  * picture, so its EGA colours are at CLUT 32..47. Death Knights' mark is
  * not this one (its DOS capture shows magenta in it) and stays FRUA's. 1
  * when drawn. */
+static unsigned char g_gbs_ov_under[12 * 12];   /* what the mark covers */
+static short         g_gbs_ov_ux, g_gbs_ov_uy, g_gbs_ov_us;   /* us 0: none */
+
 static int gbs_ov_mark(short x, short y)
 {
 	unsigned char *px;
@@ -112943,6 +112946,12 @@ static int gbs_ov_mark(short x, short y)
 		return 0;
 	qd_touch_rows(y, (short)(y + side));
 	for (j = 0; j < side; j++)
+		memcpy(g_gbs_ov_under + j * side, px + (long)(y + j) * pitch + x,
+		       (size_t)side);
+	g_gbs_ov_ux = x;
+	g_gbs_ov_uy = y;
+	g_gbs_ov_us = side;
+	for (j = 0; j < side; j++)
 		for (i = 0; i < side; i++) {
 			short d = i < j ? i : j;
 
@@ -112953,6 +112962,25 @@ static int gbs_ov_mark(short x, short y)
 			px[(long)(y + j) * pitch + x + i] =
 			    (unsigned char)(d == 0 ? 32 + 15 : d == 1 ? 32 : 32 + 14);
 		}
+	return 1;
+}
+
+/* Take the mark off the map: what gbs_ov_mark covered goes back. jt928
+ * restores from FRUA's backing store, which never held the games' map, so
+ * a step left the old mark standing. 0 when there is no mark of ours. */
+static int gbs_ov_unmark(void)
+{
+	unsigned char *px;
+	short          pitch, sw, sh, j, side = g_gbs_ov_us;
+
+	g_gbs_ov_us = 0;
+	if (side == 0 || !qd_screen_pixels_nomark(&px, &pitch, &sw, &sh)
+	 || px == NULL || g_gbs_ov_ux + side > sw || g_gbs_ov_uy + side > sh)
+		return 0;
+	qd_touch_rows(g_gbs_ov_uy, (short)(g_gbs_ov_uy + side));
+	for (j = 0; j < side; j++)
+		memcpy(px + (long)(g_gbs_ov_uy + j) * pitch + g_gbs_ov_ux,
+		       g_gbs_ov_under + j * side, (size_t)side);
 	return 1;
 }
 
@@ -112972,16 +113000,18 @@ static void gbs_ov_show(void)
 		y = GBS1_OV_H - 1;
 	if (!g_gbs_ov_up) {
 		g_a5_byte(-4918) = 0;   /* l442e: not already resident */
+		g_gbs_ov_us = 0;        /* the picture covers the old mark */
 		gbs_picture_put(gbs_ov_picture());
 		g_gbs_shown = 0;
-		h[37] = x;
-		h[38] = y;
+		h[38] = x;              /* l2cf4 and jt171: 38 the column */
+		h[37] = y;
 		l2cf4();
 		g_gbs_ov_up = 1;
-	} else if (h[37] != x || h[38] != y) {      /* a script moved it */
-		jt928();
-		h[37] = x;
-		h[38] = y;
+	} else if (h[38] != x || h[37] != y) {      /* a script moved it */
+		if (!gbs_ov_unmark())
+			jt928();
+		h[38] = x;
+		h[37] = y;
 		l2cf4();
 	}
 }
