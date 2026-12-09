@@ -42,7 +42,10 @@ def test_the_conversion_lands_in_the_design_folder():
     assert "ua_dos_art_convert_file(in, design_path)" in BODY
     l17e2 = re.search(r"static short l17e2\(short kind, const char \*name, "
                       r"short mode, void \*cbp\)\n\{(.*?)\n\}", SRC, re.S).group(1)
+    # (a broken library of Champions' or Death Knights' is closed between)
     assert re.search(r"refnum = jt398\(dspec, [^;]*;\s*"
+                     r"if \(refnum >= 0 && gbs_game_art_broken\(name, dspec\)\) \{"
+                     r"[^}]*\}\s*"
                      r"if \(refnum < 0 && gbs_game_art\(name, dspec\)\)\s*"
                      r"refnum = jt398\(dspec,", l17e2)
 
