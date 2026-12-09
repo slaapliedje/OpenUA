@@ -441,13 +441,15 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   (23,1) and a step west, and Champions' save C at the outpost (DOSBox
   Ctrl+F5 raw captures; Champions' first step anywhere is the caravan).
   Fights use the game's own floor
-  (FRUA set 123, DUNG1123/WILD1123.CTL built into the design by
-  gbda_combat from DUNGCOM/WILDCOM.DAX over FRUA's set 1, reference
-  gbdaxart.py combat_set; the game's EGA colours at CLUT 144..159,
-  which no FRUA floor tile uses. A set the engine finds is used as it
-  is, so the number moves when a set's contents change: 120 held the
-  colours at 32..47, where FRUA's own tiles are drawn; 121 had
-  Champions' wilderness as FRUA's tiles, 122 by role): WILDCOM whenever
+  (FRUA set 124, DUNG1124/WILD1124.CTL built into the design by
+  gbda_combat from DUNGCOM/WILDCOM.DAX over FRUA's WildCom set 1, the
+  dungeon too, since FRUA's DungCom set has only 26 tiles; reference
+  gbdaxart.py combat_set / dungeon_set; the game's EGA colours at CLUT
+  144..159, which no FRUA floor tile uses. A set the engine finds is
+  used as it is, so the number moves when a set's contents change: 120
+  held the colours at 32..47, where FRUA's own tiles are drawn; 121 had
+  Champions' wilderness as FRUA's tiles, 122 by role, 123 the dungeon
+  over DungCom): WILDCOM whenever
   0x4be6 is clear (the overland, Gargath), DUNGCOM in a dungeon. A
   CHAMPIONS outdoor fight is its own (GAME.OVR 0xf162, COAB
   SetupWildernessFloor): WILDCOM 0..33 as they are and RANDCOM at
@@ -465,7 +467,22 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   tiles in FRUA's order, on two inputs of its own (`g_gbs1_dkk_field`):
   city 15 (0xce26, flags 0x04) where FRUA reads -28006[418], and the
   river from script cell 0x4bf3 (area byte 0xf3; the overland script
-  sets it on a river square) where FRUA reads -28006[51]. Allies come in the monster record (side byte 0, NPC
+  sets it on a river square) where FRUA reads -28006[51]. Every fight
+  on their floor plays on the game's own terrain table (Death Knights'
+  START.EXE DS:0x4420, `gbx_dkk_terrain`). Their DUNGEON builder is
+  FRUA's l3540 plus a pass FRUA dropped (`gbs1_furnish`; Death Knights'
+  GAME.OVR 0xbe01 = Champions' 0xe26b, COAB sub_370D3): a map square
+  whose plane-2 byte has bit 0x40 (only Champions' GEO2 map 64, Death
+  Knights' GEO2 map 50), in a room, gets tables (entry 26) and chairs
+  beside them. Their chair is entry 27, which FRUA's fight reads as a
+  big monster's cell (27..29; 30..31 bodies and events) and draws an
+  overlay on, so it goes in as 70 (`GBS1_CHAIR`) and FRUA's 27..31
+  stay. Champions' table and chair are RANDCOM's first two (loaded at
+  34..39 for every fight); Death Knights' name tiles 38/39, which it
+  never loads in a dungeon, so FRUA's table and chair are put on its
+  floor there (`gbda_dkk_furniture`, this port's choice).
+  `-DFRUA_GBFURNISHALL` furnishes every room square for testing.
+  Allies come in the monster record (side byte 0, NPC
   morale; Death Knights' Solamnic Knight, monster 64) and keep it. A
   knight LEADS an ally as a fight begins (FRUA's jt542/l5392, whose
   FRUA leader is a paladin by level; `g_rules->leadership` makes it a
