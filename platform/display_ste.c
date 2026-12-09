@@ -1123,6 +1123,33 @@ static void st_dt_epoch_reset(void)
  * repalette fast path (Phase-0's whole win). */
 static unsigned char s_used_idx[256];
 
+/* CLUT entries that moved in a palette load the repalette fast path took
+ * while the frame did not use them: a palette that arrived AHEAD of its
+ * pixels (a big picture's install, then a present, then the blit: Death
+ * Knights' overland map). The cut never saw them, so when they show up as
+ * new ink they are a scene, not a stray glyph: st_patch_new_ink's nearest
+ * existing slot drew that map in one navy, and its four-pixel scan gate
+ * records only the first few indices anyway. New ink on any of these
+ * re-quantises; any re-band clears the set. */
+static unsigned char s_ahead_idx[256];
+static short         s_ahead_any;
+static unsigned char s_wr_chg[256];     /* moved by a >= 32 write, uncut yet */
+static short         s_ahead_again;     /* re-cut and rebuild before the flip */
+
+/* After a cut or a repalette: what a big write moved that the frame did
+ * not use is ahead of its pixels. */
+static void st_ahead_note(void)
+{
+	short c;
+
+	for (c = 0; c < 256; c++)
+		if (s_wr_chg[c] && !s_used_idx[c]) {
+			s_ahead_idx[c] = 1;
+			s_ahead_any = 1;
+		}
+	memset(s_wr_chg, 0, sizeof s_wr_chg);
+}
+
 /* A content-unchanged palette load may still SPLIT two indices the last quant
  * MERGED into one slot: their RGBs matched then (e.g. the transient
  * clut[text]==clut[panel] grey during a recompose — the grey-on-grey HUD-text
@@ -1782,6 +1809,9 @@ static void st_reband(void)
 		for (i = 0; i < 256; i++)
 			if (s_gused[g][i])
 				s_used_idx[i] = 1;
+	memset(s_ahead_idx, 0, sizeof s_ahead_idx);
+	s_ahead_any = 0;
+	st_ahead_note();
 	s_remap_gen++;                           /* planes stamped before this are stale */
 #ifdef FRUA_STPROF
 	sp_rb_quant += Supexec(st_prof_hz200) - tq;
@@ -4159,6 +4189,7 @@ static void st_present(void)
 #ifdef FRUA_PALDIAG
 				pk_repal++;
 #endif
+				st_ahead_note();
 				st_repalette();
 			} else {
 #ifdef FRUA_PALDIAG
@@ -4238,7 +4269,14 @@ static void st_present(void)
 		 * i.e. a full re-quant plus a whole-frame rebuild, for ink that
 		 * had not moved the CLUT by a single byte. */
 		{
-			int patched = st_patch_new_ink();
+			int patched = 0, ahead = 0;
+			short ci;
+
+			if (s_ahead_any)
+				for (ci = 0; ci < 256 && !ahead; ci++)
+					ahead = s_ink_idx[ci] && s_ahead_idx[ci];
+			if (!ahead)
+				patched = st_patch_new_ink();
 #ifdef FRUA_PALTRACE
 			dbg_log_num("pt: newink n = ", s_dt_new_ink);
 			dbg_log(patched ? "pt: newink PATCHED"
@@ -4247,6 +4285,12 @@ static void st_present(void)
 			if (!patched) {
 				s_dirty        = 1;
 				s_banded_valid = 0;
+				/* the frame about to be shown is the wrong one, and
+				 * on a still screen (the overland waiting for a key)
+				 * no present follows: present this page again, cut
+				 * from what is on it, then flip */
+				if (ahead)
+					s_ahead_again = 1;
 			}
 		}
 	}
@@ -4427,6 +4471,13 @@ static void st_present(void)
 #endif
 	}
 #endif
+#ifdef FRUA_PLANAR
+	if (s_ahead_again) {             /* once: the re-cut clears the set */
+		s_ahead_again = 0;
+		st_present();
+		return;
+	}
+#endif
 	st_flip_full();                          /* B4: show this page, advance */
 }
 
@@ -4566,6 +4617,14 @@ static void st_set_palette(const dsp_color_t *colors, short first, short count)
 		return;
 	if (first + count > 256)
 		count = (short)(256 - first);
+	if (count >= 32)
+		for (i = 0; i < count; i++) {
+			const unsigned char *o = s_clut + (first + i) * 3;
+
+			if (o[0] != colors[i].r || o[1] != colors[i].g
+			 || o[2] != colors[i].b)
+				s_wr_chg[first + i] = 1;
+		}
 	for (i = 0; i < count; i++) {
 		s_clut[(first + i) * 3 + 0] = colors[i].r;
 		s_clut[(first + i) * 3 + 1] = colors[i].g;
