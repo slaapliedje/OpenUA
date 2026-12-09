@@ -113536,6 +113536,10 @@ static void gbs_leadership(const unsigned char *leader,
 	if (g_gbs_lead_row == 0) {
 		port_event_tail_show();
 		jt103(1, 1, 38, 22);
+		/* the clear is a fill, which does not tell the ST's composite:
+		 * its last 3D view went back over the text on the next
+		 * force-full (planar.h) */
+		planar_viewport_overwrite(0, 0, 320, 200);
 		gbs_lead_line("  Using leadership ability", 1, 13);
 		g_gbs_lead_row = 3;
 	}
