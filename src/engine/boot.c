@@ -17953,6 +17953,8 @@ static void        jt365(void);                                                 
 static void        port_new_design_rules(const char *dsn);
 static unsigned char gbs_combat_backdrop(unsigned char lib_id);
 static unsigned char gbs1_wild_fight(void);
+static int  gbs1_terrain(unsigned char wild);
+static void gbs1_cok_field(void);
 static char        g_gbs_rules_again;
 /* JT[358] (CODE 8+0x6e4a) — read the game counter byte g_a5_-10374
  * (shown in the status line via jt367; gated by jt273). */
@@ -56814,8 +56816,11 @@ static void l3f24(void)
 	}
 
 	gs = (unsigned char *)(uintptr_t)g_a5_long(-28006);
-	if (gs[34] != 0 && wild == 0)
+	if (gs[34] != 0 && wild == 0) {
+		gbs1_terrain(0);
 		l3540();
+	} else if (gbs1_terrain(wild))
+		gbs1_cok_field();               /* PORT: Champions' own field */
 	else
 		l3ef6();
 #ifdef FRUA_CBTFIELDDIAG
@@ -111047,6 +111052,8 @@ static char          g_gbs_start_words[GBX_WORDS + 1][GBX_WORD_MAX];
 static unsigned char g_gbs_shop_n[GBX_DKK_SHOPS];
 static unsigned char g_gbs_shop_items[GBX_DKK_SHOPS][GBX_SHOP_MAX];
 static char          g_gbs_start_has_words, g_gbs_start_has_shops;
+static unsigned char g_gbs_cok_terrain[GBX_COK_TERRAIN * 4], g_gbs_cok_city;
+static char          g_gbs_start_has_terrain;
 
 static void gbs_dax_start(void)
 {
@@ -111062,6 +111069,7 @@ static void gbs_dax_start(void)
 		have[k] = dir[k];
 	have[k] = 0;
 	g_gbs_start_has_words = g_gbs_start_has_shops = 0;
+	g_gbs_start_has_terrain = 0;
 	refnum = gbs_dax_game() ? gbs_open_game("START.EXE") : -1;
 	if (refnum < 0)
 		return;
@@ -111080,6 +111088,8 @@ static void gbs_dax_start(void)
 			g_gbs_start_has_words = gbx_game_words(img, m, g_gbs_start_words) == 0;
 			g_gbs_start_has_shops = gbx_dkk_shops(img, m, g_gbs_shop_n,
 			                                      g_gbs_shop_items) == 0;
+			g_gbs_start_has_terrain = gbx_cok_terrain(img, m,
+			    g_gbs_cok_terrain, &g_gbs_cok_city) == 0;
 		}
 	}
 	jt411(refnum);
@@ -111089,6 +111099,7 @@ static void gbs_dax_start(void)
 		DisposePtr((Ptr)img);
 	dbg_file_num("gbs: the game's item words read", (long)g_gbs_start_has_words);
 	dbg_file_num("gbs: the game's shop tables read", (long)g_gbs_start_has_shops);
+	dbg_file_num("gbs: the game's terrain table read", (long)g_gbs_start_has_terrain);
 }
 
 /* Their item words (gbs_word): the twenty of the game's own that the Dark
@@ -113252,14 +113263,14 @@ done:
  * WILDCOM tiles its first 38; Champions' 35 WILDCOM tiles are laid out
  * otherwise and go in by role (gbda_cok_wild). A set that cannot be made
  * stays FRUA's. 1 when the set is there. */
-#define GBS1_COMBAT_SET 122
+#define GBS1_COMBAT_SET 123
 static signed char g_gbs1_combat_made[2];   /* 0 not tried, 1 made, -1 failed */
 
 static int gbs1_combat_set(int wild)
 {
 	static const char *const dax_name[2] = { "DUNGCOM.DAX", "WILDCOM.DAX" };
 	static const char *const lib_name[2] = { "DUNGCOM.CTL", "WILDCOM.CTL" };
-	static const char *const set_name[2] = { "DUNG1122.CTL", "WILD1122.CTL" };
+	static const char *const set_name[2] = { "DUNG1123.CTL", "WILD1123.CTL" };
 	unsigned char *tmpl = NULL, *out = NULL, *blk = NULL;
 	char           path[210];
 	short          refnum;
@@ -113306,12 +113317,19 @@ static int gbs1_combat_set(int wild)
 
 		if (b > (unsigned long)tl || a >= b || b - a > 0x10000UL)
 			goto done;
-		/* Champions' WILDCOM order is not FRUA's: matched by role */
+		/* Champions': WILDCOM's first 34 tiles, then RANDCOM's six */
 		int cok = wild && g_gbs_dialect != ECL_GEN1_DOK;
 
 		ol = gbda_combat(blk, bl, tmpl + a, (long)(b - a),
 		                 cok ? gbda_cok_wild : NULL,
 		                 cok ? GBDA_COK_WILD_N : 0, out, 0x10000L);
+		if (cok && ol > 0) {
+			long rl = gbs_dax_file_block("RANDCOM.DAX", 1, blk, 0x10000L);
+
+			memcpy(tmpl, out, (size_t)ol);
+			ol = rl > 0 ? gbda_combat(blk, rl, tmpl, ol, gbda_cok_rand,
+			                          GBDA_COK_WILD_N, out, 0x10000L) : -1;
+		}
 	}
 	if (ol > 0 && gbs_write_file(path, out, ol)) {
 		dbg_file_str("gbs: combat floor written: ", set_name[wild]);
@@ -113385,6 +113403,148 @@ static unsigned char gbs1_wild_fight(void)
 	 || ecl_peek(&g_gbs_vm, GBS1_CELL_DUNGEON) != 0)
 		return 0;
 	return gbs1_combat_set(1) ? (unsigned char)GBS1_COMBAT_SET : 1;
+}
+
+/* Champions' fight outside a dungeon is laid on its own terrain table
+ * and by its own field builder (gbx_cok_terrain; GAME.OVR 0xf162, COAB
+ * SetupWildernessFloor), over its own tiles as they are (set 123). The
+ * table is FRUA's -27848 table's layout (cost, height, sight height,
+ * tile), so the fight's moves and sight read it unchanged; FRUA's own
+ * is put back for any other fight. 1 when Champions' table is in. */
+static unsigned char g_gbs_frua_terrain[GBX_COK_TERRAIN * 4];
+static char          g_gbs_terrain_swapped;
+
+static int gbs1_terrain(unsigned char wild)
+{
+	unsigned char *t = &g_a5_byte(-27848);
+	int cok = wild == GBS1_COMBAT_SET && g_gbs_dialect == ECL_GEN1;
+
+	if (cok) {
+		gbs_dax_start();
+		cok = g_gbs_start_has_terrain;
+	}
+	if (cok) {
+		if (!g_gbs_terrain_swapped)
+			memcpy(g_gbs_frua_terrain, t, sizeof g_gbs_frua_terrain);
+		memcpy(t, g_gbs_cok_terrain, sizeof g_gbs_cok_terrain);
+		g_gbs_terrain_swapped = 1;
+	} else if (g_gbs_terrain_swapped) {
+		memcpy(t, g_gbs_frua_terrain, sizeof g_gbs_frua_terrain);
+		g_gbs_terrain_swapped = 0;
+	}
+	return cok;
+}
+
+/* The field's cell (x 0..49, y 0..24) and the tile its terrain shows. */
+#define GBS1_FLD(x, y) (((unsigned char *)(uintptr_t)g_a5_long(-25318))[9 + (y) * 50 + (x)])
+#define GBS1_TILE(v)   (g_a5_byte(-27848 + (v) * 4 + 3))
+
+/* COAB SetGroupMapStepped (GAME.OVR 0xee3c): one roll, five bands. */
+static void gbs1_cok_stepped(short x, short y, short a, short b, short c,
+                             short d, short e)
+{
+	short r = jt870(1, 100);
+
+	if (r <= a)
+		GBS1_FLD(x, y) = (unsigned char)(jt870(1, 2) + 0x39);
+	else if (r <= a + b)
+		GBS1_FLD(x, y) = (unsigned char)(jt870(1, 2) + 0x2f);
+	else if (r <= a + b + c)
+		GBS1_FLD(x, y) = (unsigned char)(jt870(1, 4) + 0x2b);
+	else if (r <= a + b + c + d)
+		GBS1_FLD(x, y) = (unsigned char)(jt870(1, 3) + 0x36);
+	else if (r <= a + b + c + d + e)
+		GBS1_FLD(x, y) = (unsigned char)(jt870(1, 4) + 0x31);
+}
+
+/* Champions' wilderness field (GAME.OVR 0xf162): all ground (23), then a
+ * river (0xeb9a), trees and bushes (0xeca5) and scatter (0xefe4) by the
+ * city's flags; its city is always 15 (flags 0x04: no river, trees at 8
+ * in 100, the 30..69 scatter band). COAB's, but for a tree's top (1d6 +
+ * 0x1f) and foot (1d4 + 0x25). */
+static void gbs1_cok_field(void)
+{
+	unsigned char f = g_gbs_cok_city;
+	short x, y, v;
+
+	for (y = 0; y <= 24; y++)
+		for (x = 0; x <= 49; x++)
+			GBS1_FLD(x, y) = 23;
+	v = 0;                                  /* the river */
+	if (f & 0x20)
+		v = 0x23;
+	if (f & 0x10)
+		v = 0x4b;
+	if (jt870(1, 100) <= v) {
+		x = (short)(0x22 - jt870(5, 4));
+		while ((x + 2) % 7 > 0)
+			x--;
+		for (y = 0; y <= 24 && x <= 0x31; y++, x++) {
+			GBS1_FLD(x, y) = (unsigned char)(jt870(1, 2) + 0x3b);
+			if (x < 0x31)
+				GBS1_FLD(x + 1, y) = (unsigned char)(jt870(1, 2) + 0x3d);
+			if (jt870(1, 20) == 1 && x < 0x31) {
+				GBS1_FLD(x + 1, y) = 0x40;
+				if (y < 0x18)
+					GBS1_FLD(x + 1, y + 1) = 0x41;
+			}
+		}
+	}
+	if (!(f & 0x80)) {                      /* trees and bushes */
+		short n = 10;
+
+		if (f & 2)
+			n -= 5;
+		if (f & 4)
+			n -= 2;
+		if (f & 0x40)
+			n += 5;
+		if (f & 8)
+			n += 10;
+		if (n < 0)
+			n = 1;
+		for (x = 0; x <= 49; x++)
+			for (y = 1; y <= 24; y++) {
+				if (GBS1_TILE(GBS1_FLD(x, y)) != 22
+				 || GBS1_TILE(GBS1_FLD(x, y - 1)) != 22
+				 || n < jt870(1, 100))
+					continue;
+				if (n >= jt870(1, 100))
+					GBS1_FLD(x, y) = (unsigned char)(jt870(1, 2) + 0x29);
+				else {
+					GBS1_FLD(x, y - 1) = (unsigned char)(jt870(1, 6) + 0x1f);
+					GBS1_FLD(x, y) = (unsigned char)(jt870(1, 4) + 0x25);
+				}
+			}
+	}
+	v = 50;                                 /* the scatter */
+	if (f & 0x10)
+		v += 10;
+	if (f & 0x20)
+		v += 30;
+	if (f & 0x40)
+		v += 20;
+	if (f & 4)
+		v -= 10;
+	if (f & 2)
+		v -= 20;
+	if (f & 0x80)
+		v -= 50;
+	for (x = 0; x <= 49; x++)
+		for (y = 0; y <= 24; y++) {
+			if (GBS1_TILE(GBS1_FLD(x, y)) != 22)
+				continue;
+			if (v >= -30 && v <= 9)
+				gbs1_cok_stepped(x, y, 0, 0, 0, 30, 15);
+			else if (v >= 10 && v <= 29)
+				gbs1_cok_stepped(x, y, 0, 1, 5, 20, 10);
+			else if (v >= 30 && v <= 69)
+				gbs1_cok_stepped(x, y, 0, 2, 5, 10, 5);
+			else if (v >= 70 && v <= 89)
+				gbs1_cok_stepped(x, y, 10, 2, 10, 10, 1);
+			else if (v >= 90 && v <= 110)
+				gbs1_cok_stepped(x, y, 15, 5, 15, 10, 1);
+		}
 }
 
 static unsigned char gbs_combat_backdrop(unsigned char lib_id)

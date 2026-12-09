@@ -430,12 +430,18 @@ static unsigned long be32(const unsigned char *p)
 
 #define TILE 24
 
-/* gbdaxart.COK_WILD: Champions' WILDCOM tile for each of FRUA's 40
- * wilderness tiles, matched by role; -1 keeps FRUA's (table, chair). */
+/* gbdaxart.COK_WILD / COK_RAND: Champions' wilderness floor, WILDCOM's
+ * tiles 0..33 as they are, then RANDCOM's six at 34..39 (GAME.OVR 0xf1c3
+ * loads them there); -1 keeps FRUA's. */
 const signed char gbda_cok_wild[GBDA_COK_WILD_N] = {
-	0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 16, 13, 14, 15, 12, 14,
-	18, 19, 17, 29, 30, 33, 31, 32, 34, 33, 31, 20, 21, 18, 20, 19,
-	24, 18, 23, 25, -1, -1
+	0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+	18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+	-1, -1, -1, -1, -1, -1
+};
+const signed char gbda_cok_rand[GBDA_COK_WILD_N] = {
+	-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+	-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+	0, 1, 2, 3, 4, 5
 };
 
 long gbda_combat(const unsigned char *block, long len,

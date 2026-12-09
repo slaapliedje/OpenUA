@@ -53,16 +53,17 @@ colours, and a block of no tiles gives FRUA's set with the EGA colours
 for the icons. The orders agree: Death Knights'
 25 DUNGCOM and 38 WILDCOM tiles are FRUA's first 25 and 38 (FRUA, after
 the Dark Queen, adds a cursor; a table and a chair), and so are
-Champions' 25 DUNGCOM tiles. Champions' 35 WILDCOM tiles are laid out
-otherwise (dead trees, red-brown mounds, a diagonal river), so its floor
-takes an ORDER (COK_WILD): FRUA's tile k becomes the game's tile
-COK_WILD[k], matched by role (crown, trunk, log, grass, rock, water,
-bare ground) so FRUA's field keeps its meaning; FRUA's table and chair
-(38, 39) stay FRUA's. The river cannot join as it does in DOS: FRUA's
-field lays its own water out.
+Champions' 25 DUNGCOM tiles. Champions' WILDCOM is laid out otherwise
+(dead trees, red-brown mounds, a diagonal river), and so is its terrain
+table: its fight loads WILDCOM's first 33 tiles from slot 0 and RANDCOM's
+six from slot 34 (GAME.OVR 0xf1c3), and the engine plays its fight on its
+own terrain table and field builder (gbdaxmon.py cok_terrain). So its
+floor is WILDCOM's tiles 0..33 as they are (COK_WILD; 33 is never loaded
+in DOS, and no Champions field uses it) and RANDCOM's at 34..39
+(COK_RAND), cok_wild_set.
 
-    python3 tools/gbdaxart.py DUNGCOM.DAX --combat SET1.CTL -o DUNG1121.CTL
-    python3 tools/gbdaxart.py WILDCOM.DAX --combat SET1.CTL --cok-wild -o WILD1121.CTL
+    python3 tools/gbdaxart.py DUNGCOM.DAX --combat SET1.CTL -o DUNG1123.CTL
+    python3 tools/gbdaxart.py WILDCOM.DAX --combat SET1.CTL --cok-rand RANDCOM.DAX -o WILD1123.CTL
 
 THE MONSTERS' COMBAT ICONS (--icons) are CPIC<n>.DAX: a block is one plain
 frame (the 17-byte header, items 1, 4 bits a pixel), 24 or 48 pixels each
@@ -239,13 +240,10 @@ def icon_library(blocks):
 TILE = 24                   # a combat tile's side
 
 
-# Champions' WILDCOM tile for each of FRUA's 40 wilderness tiles (None:
-# FRUA's own), matched by role: crowns 0..5, trunks 6..9, logs, a bush,
-# grass, ponds, flowers, water and shore 21..28, rocks 29..35, bare
-# ground 36/37, FRUA's table and chair.
-COK_WILD = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 16, 13, 14, 15, 12, 14,
-            18, 19, 17, 29, 30, 33, 31, 32, 34, 33, 31, 20, 21, 18, 20, 19,
-            24, 18, 23, 25, None, None)
+# Champions' wilderness floor (the docstring): WILDCOM's tiles 0..33 as
+# they are, then RANDCOM's six at 34..39; None keeps FRUA's tile.
+COK_WILD = tuple(range(34)) + (None,) * 6
+COK_RAND = (None,) * 34 + tuple(range(6))
 
 
 def combat_set(block, template, order=None):
@@ -289,6 +287,12 @@ def combat_set(block, template, order=None):
     return bytes(out)
 
 
+def cok_wild_set(wild, rand, template):
+    """Champions' wilderness floor: its WILDCOM block (COK_WILD), then its
+    RANDCOM block (COK_RAND), over FRUA's wilderness set."""
+    return combat_set(rand, combat_set(wild, template, COK_WILD), COK_RAND)
+
+
 def archive_blocks(paths):
     """The blocks of the archives in their order, an id seen before left out
     (the engine's order: each archive read once, front to back)."""
@@ -315,9 +319,14 @@ def main(argv):
             tmpl = fh.read()
         with open(argv[0], "rb") as fh:
             blk = ecl.dax_blocks(fh.read())[1]
-        order = COK_WILD if "--cok-wild" in argv else None
+        if "--cok-rand" in argv:
+            with open(argv[argv.index("--cok-rand") + 1], "rb") as fh:
+                rand = ecl.dax_blocks(fh.read())[1]
+            data = cok_wild_set(blk, rand, tmpl)
+        else:
+            data = combat_set(blk, tmpl)
         with open(out, "wb") as fh:
-            fh.write(combat_set(blk, tmpl, order))
+            fh.write(data)
         print("%s: %d tiles" % (out, blk[8]))
         return 0
     if "--icons" in argv:

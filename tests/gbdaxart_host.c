@@ -50,10 +50,21 @@ int main(int argc, char **argv)
 		tl = (long)fread(t, 1, sizeof t, fh);
 		fclose(fh);
 		bl = gbdax_block(d[0], dl[0], 1, blk, (long)sizeof blk);
-		if (argc == 6)      /* "cok": Champions' wilderness order */
+		if (argc == 6) {    /* Champions': WILDCOM, then RANDCOM (argv[5]) */
+			static unsigned char mid[1 << 18];
+
 			m = gbda_combat(blk, bl, t, tl, gbda_cok_wild,
-			                GBDA_COK_WILD_N, out, (long)sizeof out);
-		else
+			                GBDA_COK_WILD_N, mid, (long)sizeof mid);
+			if (m > 0) {
+				if ((fh = fopen(argv[5], "rb")) == NULL)
+					return 2;
+				dl[1] = (long)fread(d[1], 1, sizeof d[1], fh);
+				fclose(fh);
+				bl = gbdax_block(d[1], dl[1], 1, blk, (long)sizeof blk);
+				m = gbda_combat(blk, bl, mid, m, gbda_cok_rand,
+				                GBDA_COK_WILD_N, out, (long)sizeof out);
+			}
+		} else
 			m = gbda_combat(blk, bl, t, tl, NULL, 0, out, (long)sizeof out);
 		if (m < 0) {
 			printf("ERR %ld 1\n", m);

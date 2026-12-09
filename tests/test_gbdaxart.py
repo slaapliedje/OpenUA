@@ -181,12 +181,14 @@ def tile_block(rnd, n):
         rnd.randrange(256) for _ in range(n * 288))
 
 
-def c_combat(cbin, tmp_path, block, tmpl, cok=False):
+def c_combat(cbin, tmp_path, block, tmpl, rand=None):
     (tmp_path / "C.DAX").write_bytes(dax([(1, block)]))
     (tmp_path / "T.CTL").write_bytes(tmpl)
+    if rand is not None:
+        (tmp_path / "R.DAX").write_bytes(dax([(1, rand)]))
     r = subprocess.run([cbin, str(tmp_path / "O.CTL"), "combat",
                         str(tmp_path / "C.DAX"), str(tmp_path / "T.CTL")]
-                       + (["cok"] if cok else []),
+                       + ([str(tmp_path / "R.DAX")] if rand is not None else []),
                        check=True, capture_output=True, text=True).stdout.strip()
     assert not r.startswith("ERR"), r
     return (tmp_path / "O.CTL").read_bytes()
@@ -198,8 +200,9 @@ def test_synthetic_combat_sets_match_reference(cbin, tmp_path):
         b, t = tile_block(rnd, n), template(rnd, n, extra)
         assert c_combat(cbin, tmp_path, b, t) == gbdaxart.combat_set(b, t), n
     b, t = tile_block(rnd, 35), template(rnd, 40, 0)       # Champions' wild
-    assert (c_combat(cbin, tmp_path, b, t, cok=True)
-            == gbdaxart.combat_set(b, t, gbdaxart.COK_WILD))
+    r = tile_block(rnd, 6)
+    assert (c_combat(cbin, tmp_path, b, t, rand=r)
+            == gbdaxart.cok_wild_set(b, r, t))
 
 
 def test_combat_set_in_an_order():
@@ -215,21 +218,37 @@ def test_combat_set_in_an_order():
     assert out["entries"][3] == src["entries"][3]
     with pytest.raises(gbdaxart.DaxArtError):
         gbdaxart.combat_set(b, t, (0, 3))
-    assert len(gbdaxart.COK_WILD) == 40
-    assert all(j is None or 0 <= j < 35 for j in gbdaxart.COK_WILD)
+    assert len(gbdaxart.COK_WILD) == len(gbdaxart.COK_RAND) == 40
+
+
+def test_cok_wild_set_lays_both_blocks():
+    """Champions' floor: WILDCOM's tile k at k for k < 34, RANDCOM's tile
+    k - 34 at 34..39, every tile the game's."""
+    rnd = random.Random(12)
+    b, r, t = tile_block(rnd, 35), tile_block(rnd, 6), template(rnd, 40, 0)
+    out = art_convert.parse(gbdaxart.cok_wild_set(b, r, t))
+
+    def px(blk, j):
+        return [144 + n for c in blk[17 + 288 * j:17 + 288 * (j + 1)]
+                for n in (c >> 4, c & 15)]
+    for k in range(40):
+        want = px(b, k) if k < 34 else px(r, k - 34)
+        assert list(out["entries"][1 + k][8:]) == want, k
 
 
 def test_c_refuses_an_order_past_the_block(cbin, tmp_path):
-    """Champions' order names tile 34: a block of 34 tiles is refused, as
+    """Champions' order names tile 33: a block of 33 tiles is refused, as
     the reference refuses it."""
     rnd = random.Random(9)
-    b, t = tile_block(rnd, 34), template(rnd, 40, 0)
+    b, t, rb = tile_block(rnd, 33), template(rnd, 40, 0), tile_block(rnd, 6)
     with pytest.raises(gbdaxart.DaxArtError):
         gbdaxart.combat_set(b, t, gbdaxart.COK_WILD)
     (tmp_path / "C.DAX").write_bytes(dax([(1, b)]))
     (tmp_path / "T.CTL").write_bytes(t)
+    (tmp_path / "R.DAX").write_bytes(dax([(1, rb)]))
     r = subprocess.run([cbin, str(tmp_path / "O.CTL"), "combat",
-                        str(tmp_path / "C.DAX"), str(tmp_path / "T.CTL"), "cok"],
+                        str(tmp_path / "C.DAX"), str(tmp_path / "T.CTL"),
+                        str(tmp_path / "R.DAX")],
                        check=True, capture_output=True, text=True).stdout.strip()
     assert r.startswith("ERR"), r
 
@@ -262,12 +281,17 @@ def test_real_combat_sets_match_reference(cbin, tmp_path):
         with open(os.path.join(game, kind + ".DAX"), "rb") as f:
             b = ecl.dax_blocks(f.read())[1]
         cok = kind == "WILDCOM" and game == GAMES[0]
-        want = gbdaxart.combat_set(b, t, gbdaxart.COK_WILD if cok else None)
+        rpath = os.path.join(game, "RANDCOM.DAX")
+        if cok:
+            with open(rpath, "rb") as f:
+                want = gbdaxart.cok_wild_set(b, ecl.dax_blocks(f.read())[1], t)
+        else:
+            want = gbdaxart.combat_set(b, t)
         (tmp_path / "C.DAX").write_bytes(open(os.path.join(game, kind + ".DAX"), "rb").read())
         (tmp_path / "T.CTL").write_bytes(t)
         r = subprocess.run([cbin, str(tmp_path / "O.CTL"), "combat",
                             str(tmp_path / "C.DAX"), str(tmp_path / "T.CTL")]
-                           + (["cok"] if cok else []),
+                           + ([rpath] if cok else []),
                            check=True, capture_output=True, text=True).stdout.strip()
         assert not r.startswith("ERR"), r
         assert (tmp_path / "O.CTL").read_bytes() == want, (kind, game)
