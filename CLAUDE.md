@@ -558,7 +558,19 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   0x4bfd). Port and DOS match pixel for pixel in Kalaman (DOS EGA
   captures with DOSBox Ctrl+F5, view at 24,24). On
   the ST the palette cache re-cuts a group with more than 4 indices its
-  pinned cut never saw (`ST_PC_NEWMAX`), or that view came out grey.
+  pinned cut never saw (`ST_PC_NEWMAX`), or that view came out grey. The
+  games' pictures all install the same 16 EGA entries, so on the
+  quantising machines (ST, ECS) a picture must not reuse the previous
+  one's cut: jt1066 commits at least 32 entries (a smaller write is
+  taken for colour cycling and never re-cuts; Death Knights' dragon was
+  black on the STE), and the ECS's CLUT-keyed cache drops an entry whose
+  cut leaves more than 1% of the frame 40 a gun off (`ERC_BADDIST`;
+  counting unseen indices missed Sir Karl, whose browns Lady Maya's cut
+  had merged). The view's art and the combat floor's buffers are sized
+  to what they hold: a 4 MB ST has about 100 KB in one block, and the
+  floor's old 384 KB request fell back to FRUA's floor without a word.
+  Checked on a 4 MB STE, AGA and ECS (2026-12-09): both games' views,
+  pictures, overland, leadership screen and fights.
   The load recomputes a member's to-hit (jt21; rec[384], CoK 0x18c), and
   so does DOS (it loads 40 and writes 42): a kender with a hoopak hits at
   +2 in both Krynn games (Champions GAME.OVR 0x36780, DQK.EXE 0x9d6d,
