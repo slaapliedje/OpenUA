@@ -86419,6 +86419,7 @@ L308e:
  * retry counter and try again (up to 3 attempts). The picture-LOAD path is
  * mode 0: open + callback + close. */
 static int gbs_game_art(const char *name, const char *design_path);
+static int gbs_game_art_broken(const char *name, const char *design_path);
 static short l17e2(short kind, const char *name, short mode, void *cbp)
     __attribute__((unused));
 static short l17e2(short kind, const char *name, short mode, void *cbp)
@@ -86478,6 +86479,10 @@ static short l17e2(short kind, const char *name, short mode, void *cbp)
 				jt431(dspec, dsn);
 				jt431(dspec, name);
 				refnum = jt398(dspec, (short)(mode == 3 ? 0 : mode));
+				if (refnum >= 0 && gbs_game_art_broken(name, dspec)) {
+					jt411(refnum);  /* PORT: rebuilt below */
+					refnum = -1;
+				}
 				if (refnum < 0 && gbs_game_art(name, dspec))
 					refnum = jt398(dspec, (short)(mode == 3 ? 0 : mode));
 				if (refnum >= 0)
@@ -87225,6 +87230,9 @@ static void l33ac(const char *name, short kindB, short modeB, short subB,
 	short *slot;
 
 	PROBE("L33ac");
+#ifdef FRUA_LIBTRACE
+	dbg_file_str("l33ac: ", name);
+#endif
 
 	/* release any binding already parked in *slotpp */
 	if (*slotpp != NULL)
@@ -108262,14 +108270,16 @@ static int gbs_dax_perfile(void)
  * gbdaxart.c, reference tools/gbdaxart.py library over archive_blocks. The
  * pictures go in archive order, an id seen before left out, each id
  * `shift` higher (the big pictures, 112.., are FRUA's 240..). Two passes,
- * so no more than one archive and one picture are held at a time. Returns
- * 1 when `out` was written. */
+ * so no more than one archive and one picture are held at a time; an id
+ * an archive lists twice (Champions' PIC1.DAX lists 34 twice) is written
+ * once, its first block, as pass 0 counted it. Returns 1 when `out` was
+ * written. */
 
 static int gbs_dax_art(const char *kind, unsigned shift, const char *out,
                        int only)
 {
 	static unsigned      id[GBS_DAX_PICS];
-	static unsigned char fileof[GBS_DAX_PICS];
+	static unsigned char fileof[GBS_DAX_PICS], written[GBS_DAX_PICS];
 	static long          size[GBS_DAX_PICS];
 	static unsigned char head[GBDA_HDR + 4 * (GBS_DAX_PICS + 2) + 2 + 4 * GBS_DAX_PICS];
 	unsigned char *blk = (unsigned char *)NewPtr(65536L);
@@ -108288,6 +108298,7 @@ static int gbs_dax_art(const char *kind, unsigned shift, const char *out,
 			if (n == 0)
 				goto done;
 			hl = gbda_head(id, size, n, shift, head);
+			memset(written, 0, sizeof written);
 			k = (unsigned)strlen(out);
 			pname[0] = (unsigned char)k;
 			memcpy(pname + 1, out, k);
@@ -108349,8 +108360,9 @@ static int gbs_dax_art(const char *kind, unsigned shift, const char *out,
 					for (j = 0; j < n; j++)
 						if (id[j] == ids[i] && fileof[j] == f)
 							break;
-					if (j == n)
-						continue;
+					if (j == n || written[j])
+						continue;       /* an id listed twice */
+					written[j] = 1;
 					bl = gbdax_block(d, got, ids[i], blk, 65536L);
 					pl = sprite ? gbda_sprite(blk, bl, pic, 131072L)
 					            : gbda_picture(blk, bl, pic, 131072L);
@@ -108376,6 +108388,61 @@ done:
 	if (pic != NULL)
 		DisposePtr((Ptr)pic);
 	return ok;
+}
+
+/* A Champions or Death Knights library this engine built that is longer
+ * or shorter than its own offset table says: what gbs_dax_art wrote
+ * before it learned that an archive can list an id twice (v1.0.1-beta,
+ * v1.0.2-beta; FRUA then reads past the pictures and reports a bad
+ * library header). Such a file is deleted, so the open rebuilds it.
+ * Each name is looked at once a run. 1 when it was deleted. */
+static int gbs_game_art_broken(const char *name, const char *design_path)
+{
+	static char   seen[16][13];
+	static short  nseen;
+	unsigned char head[GBDA_HDR], tab[4], pname[256];
+	char          base[13];
+	long          len = 0, cnt, want, n;
+	short         k, refnum;
+	int           broken = 0;
+
+	if (!gbs_dax_game() || !ua_ext_is(name, "ctl"))
+		return 0;
+	for (k = 0; name[k] != 0 && name[k] != '.' && k < 12; k++)
+		base[k] = (char)((name[k] >= 'a' && name[k] <= 'z') ? name[k] - 32 : name[k]);
+	base[k] = 0;
+	if (!(strncmp(base, "PIC", 3) == 0 && base[3] >= GBS_DAX_PIC_LETTER
+	      && base[3] < GBS_DAX_PIC_LETTER + 9 && base[4] == 0)
+	 && strcmp(base, "BIGPIC") != 0 && strcmp(base, "SPRIT") != 0)
+		return 0;
+	for (k = 0; k < nseen; k++)
+		if (strcmp(seen[k], base) == 0)
+			return 0;
+	if (nseen < 16)
+		strcpy(seen[nseen++], base);
+	refnum = jt398(design_path, 0);
+	if (refnum < 0)
+		return 0;
+	n = jt401(refnum, head, GBDA_HDR);
+	if (n == GBDA_HDR && memcmp(head, "GLIB", 4) == 0
+	 && GetEOF(refnum, &len) == noErr) {
+		cnt = (long)head[8] << 8 | head[9];
+		/* the table's last entry is where the file ends */
+		for (k = 0; k <= cnt; k++)
+			if (jt401(refnum, tab, 4) != 4)
+				break;
+		want = (long)tab[0] << 24 | (long)tab[1] << 16 | (long)tab[2] << 8 | tab[3];
+		broken = k > cnt && want != len;
+	}
+	jt411(refnum);
+	if (!broken)
+		return 0;
+	k = (short)strlen(design_path);
+	pname[0] = (unsigned char)k;
+	memcpy(pname + 1, design_path, (size_t)k);
+	(void)FSDelete((ConstStr255Param)pname, 0);
+	dbg_file_str("gbs: a broken library deleted: ", design_path);
+	return 1;
 }
 
 static int gbs_game_art(const char *name, const char *design_path)
