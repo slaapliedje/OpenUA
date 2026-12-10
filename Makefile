@@ -754,7 +754,9 @@ cg-audit:
 # Host-side test suite — pytest over tools/. Not a cross-build. The
 # `slow` test boots frua.prg in Hatari and snaps a screenshot — skip
 # by default; opt in with `make test-slow`.
-PYTEST ?= tools/.venv/bin/pytest
+# Run pytest through the venv's python: the venv's own scripts carry the
+# absolute path the venv was made at, and break when the checkout moves.
+PYTEST ?= tools/.venv/bin/python -m pytest
 test:
 	# third_party/c2p-68k carries its own equivalence tests (the c2p files
 	# moved there — see the INCLUDE note above). Run them here too, or the
