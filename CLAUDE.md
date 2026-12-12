@@ -287,6 +287,14 @@ What the 2026-11-16 pass found, so it is not rediscovered:
   the HEIRS walk, right after a reband cache hit.** It predates the
   2026-11-17 changes (the unmodified build reports the same 63) and is not
   yet explained.
+- **ECS band colours are written by the copper around their pixels**
+  (`platform/include/copsched.h`, #167): a register is rewritten after its
+  last use on the line above a band boundary and before its first use on
+  the boundary line, about 40 lores pixels after the beam (`CS_DELAY`).
+  DIWSTOP 0xC1 is CCK 224, not 193; the old block at CCK 200 drew streaks
+  on rows mod 8 == 7 and 0. **amiberry does not draw mid-line colour
+  writes where they land, so it cannot judge this: the MiSTer's Minimig
+  can** (ask the user before loading a core on the main board).
 - **`l2d4e` announces the piece's rows, not the clip.** The compass's
   full-screen clip had every walk key marking all 200 rows.
 - **The software cursor's 16 rows stay announced across a present** — the
