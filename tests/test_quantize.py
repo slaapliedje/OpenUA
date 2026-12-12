@@ -20,6 +20,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 HARNESS = r"""
 #include <stdio.h>
+#include <string.h>
 #include "quantize.h"
 
 /* deterministic LCG so the host run is reproducible */
@@ -238,6 +239,74 @@ static int flat_area_test(void)
 	return 0;
 }
 
+/* --- quant_force: the forced colours come back exact, and a band whose kept
+ * colours fill every slot writes nothing past its ncol entries ---
+ *
+ * The Gold Box view case on the ST: twelve EGA colours in a small square,
+ * the rest of the band a stone frame of many populous shades. Before
+ * quant_force the frame's shades took half the slots and the twelve came out
+ * as eight; and once the kept colours could fill all sixteen, the median cut
+ * (which ran even with no slots left) wrote a seventeenth colour into
+ * whatever followed the palette. */
+static int force_test(void)
+{
+	static unsigned char clut[768], chunky[BW * BH];
+	struct { unsigned char pal[16 * 3]; unsigned char canary[64];
+	         unsigned char rem[256]; } o;
+	unsigned char force[256];
+	static const unsigned char ega[12][3] = {
+		{0,0,0},{0,0,170},{0,170,0},{0,170,170},{170,0,0},{170,0,170},
+		{170,85,0},{170,170,170},{85,85,85},{85,85,255},{85,255,255},
+		{255,85,255}};
+	short i, x, y;
+
+	for (i = 0; i < 768; i++) clut[i] = 0;
+	for (i = 0; i < 12; i++) {
+		clut[(32 + i) * 3 + 0] = ega[i][0];
+		clut[(32 + i) * 3 + 1] = ega[i][1];
+		clut[(32 + i) * 3 + 2] = ega[i][2];
+	}
+	for (i = 0; i < 24; i++) {             /* the frame: browns and greys */
+		clut[(64 + i) * 3 + 0] = (unsigned char)(40 + i * 5);
+		clut[(64 + i) * 3 + 1] = (unsigned char)(35 + i * 5);
+		clut[(64 + i) * 3 + 2] = (unsigned char)(30 + i * 4);
+	}
+	for (y = 0; y < BH; y++)
+		for (x = 0; x < BW; x++)
+			chunky[y * BW + x] = (unsigned char)((x < 8)
+			    ? 32 + (x + y) % 12 : 64 + (x * 7 + y) % 24);
+	memset(force, 0, sizeof force);
+	for (i = 32; i < 44; i++) force[i] = 1;
+	memset(o.canary, 0xA5, sizeof o.canary);
+
+	quant_force = force;
+	quant_banded(chunky, BW, BH, clut, 1, 16, 4, o.pal, o.rem);
+	quant_force = NULL;
+
+	for (i = 0; i < (short)sizeof o.canary; i++)
+		if (o.canary[i] != 0xA5) {
+			printf("FORCE: wrote past the palette at +%d\n", i);
+			return 1;
+		}
+	for (i = 0; i < 256; i++)
+		if (o.rem[i] >= 16) {
+			printf("FORCE: index %d remaps to slot %d\n", i, o.rem[i]);
+			return 1;
+		}
+	for (i = 32; i < 44; i++) {
+		const unsigned char *g = o.pal + o.rem[i] * 3;
+		short a;
+
+		for (a = 0; a < 3; a++)
+			if (g[a] != quant_snap(clut[i * 3 + a], 4)) {
+				printf("FORCE: index %d is %d,%d,%d, want its own colour\n",
+				       i, g[0], g[1], g[2]);
+				return 1;
+			}
+	}
+	return 0;
+}
+
 int main(void)
 {
 	int bad = 0;
@@ -259,6 +328,7 @@ int main(void)
 	if (bad) return 1;
 	if (hue_fallback_test()) return 1;
 	if (flat_area_test()) return 1;
+	if (force_test()) return 1;
 	printf("OK  mse(8)=%ld mse(16)=%ld mse(32)=%ld  band-global-mse=%ld\n",
 	       e8, e16, e32, gmse);
 	return 0;

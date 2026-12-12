@@ -253,6 +253,17 @@ quant_reduce(const unsigned char *clut, short n, short bits,
  * backdrops) rather than merely frequent ones. */
 #define QUANT_KEEP_PCT  3
 
+/* Optional, set by a backend around ONE quant_banded call and cleared after:
+ * 256 flags naming CLUT indices to reproduce EXACTLY before anything else,
+ * the populous colours included. The ST sets it to the 3D view's colours when
+ * the view has few enough to fit (the Gold Box games' views are 11-12 EGA
+ * colours): on the viewport rows the stone frame's shades otherwise took half
+ * the 16 slots and the view's twelve came out as eight. Up to ncol -
+ * QUANT_FORCE_SPARE are taken; the populous colours and the cut share the
+ * rest. NULL (the default) is the old path, byte for byte. */
+static const unsigned char *quant_force;
+#define QUANT_FORCE_SPARE 4
+
 /*
  * Per-horizontal-band quantiser. Split the WxH chunky frame into `nbands`
  * equal horizontal strips; for each strip reduce the CLUT colours that
@@ -348,6 +359,40 @@ static void quant_banded(const unsigned char *chunky, short w, short h,
 		keepmax = (short)(ncol / 2);
 		if (keepmax > QUANT_KEEP)
 			keepmax = QUANT_KEEP;
+		if (quant_force != NULL) {
+			short lim = (short)(ncol - QUANT_FORCE_SPARE), j;
+
+			for (i = 0; i < 256 && nkeep < lim; i++) {
+				unsigned char sr, sg, sb;
+				short dup = -1;
+
+				if (!quant_force[i])
+					continue;
+				sr = quant_snap(clut[i * 3 + 0], bits);
+				sg = quant_snap(clut[i * 3 + 1], bits);
+				sb = quant_snap(clut[i * 3 + 2], bits);
+				for (j = 0; j < nkeep; j++)
+					if (bpal[j * 3 + 0] == sr && bpal[j * 3 + 1] == sg
+					 && bpal[j * 3 + 2] == sb) {
+						dup = j;
+						break;
+					}
+				if (dup >= 0) {
+					kept[i] = (unsigned char)(dup + 1);
+					continue;
+				}
+				bpal[nkeep * 3 + 0] = sr;
+				bpal[nkeep * 3 + 1] = sg;
+				bpal[nkeep * 3 + 2] = sb;
+				kept[i] = (unsigned char)(nkeep + 1);
+				nkeep++;
+			}
+			/* the populous colours still get their exact slots, in
+			 * what the forced ones left */
+			keepmax = (short)(nkeep + keepmax);
+			if (keepmax > ncol)
+				keepmax = ncol;
+		}
 		while (nkeep < keepmax) {
 			short bi = -1;
 			unsigned short bc = 0;
@@ -402,16 +447,25 @@ static void quant_banded(const unsigned char *chunky, short w, short h,
 			continue;
 		}
 		n = 0;
-		if (m > 0 && ncol - nkeep > 0)
-			QP0(qp_c);
+		if (m > 0 && ncol - nkeep > 0) {
 			/* ★ THE BRACKET MUST CLOSE ON EVERY PATH ITS OPEN RAN ON,
 			 * AND NO OTHER. The first cut of these timers opened qp_c
 			 * inside this if and closed it outside: every band that
 			 * skipped the median cut added the ABSOLUTE clock to the
-			 * phase, and the dump reported a phase 5x its own total. */
+			 * phase, and the dump reported a phase 5x its own total.
+			 *
+			 * ★ AND THE CUT ITSELF MUST BE INSIDE IT. It used to be the
+			 * if's second statement, so it ran with no slots left too:
+			 * quant_reduce_n raises n = 0 to 1, wrote a colour past the
+			 * band's ncol entries (into whatever follows: on the ST the
+			 * group's remap, as slot "88") and ntot came out ncol + 1.
+			 * Unreachable while at most QUANT_KEEP colours were kept;
+			 * quant_force can keep them all. */
+			QP0(qp_c);
 			n = quant_reduce_n(cclut, m, (short)(ncol - nkeep), bits,
 			                   bpal + nkeep * 3, cremap);
 			QP1(quant_ph_cut, qp_c);
+		}
 		ntot = (short)(nkeep + n);          /* live entries in this band */
 		for (i = ntot * 3; i < ncol * 3; i++)
 			bpal[i] = 0;
