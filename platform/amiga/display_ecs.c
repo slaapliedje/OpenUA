@@ -25,6 +25,7 @@
 #include "display.h"
 #include "dbglog.h"
 #include "amiga_prof.h"         /* FRUA_AMIGAPROF: fine play-loop timer */
+#include "copsched.h"           /* #167: when each band colour is written */
 
 #ifdef FRUA_AMIGA
 
@@ -135,15 +136,19 @@ static int ecs_dt_target(struct dsp_planar_dt *dt);
 /* --- the copper list ------------------------------------------------------
  * prologue (BPLCONx / modulos / DIW / DDF) + 5 plane pointers (patched per
  * flip) + band 0's 32 COLOR writes at frame top + (ECS_NBANDS-1) blocks of
- * { WAIT band-line ; 32 COLOR writes } + WAIT end. The palette words are
- * patched by ecs_reband. */
+ * COP_BLK instructions, one per band boundary: its 32 COLOR writes with
+ * the WAITs copsched.h puts between them, padded with NO-OP moves. The
+ * palette words are patched through s_cop_pal; the blocks are rewritten
+ * when the bands are recut (ecs_cop_schedule). */
 
+#define COP_BLK   (2 * ECS_NCOL)                 /* instructions per block  */
 #define COP_WORDS ((9 + ECS_DEPTH * 2 + ECS_NCOL) * 2 \
-                  + (ECS_NBANDS - 1) * (2 + ECS_NCOL * 2) + 2)
+                  + (ECS_NBANDS - 1) * COP_BLK * 2 + 2)
 
 static UWORD *s_cop;
 static UWORD *s_cop_bpl;                         /* first BPLxPTH operand    */
 static UWORD *s_cop_pal[ECS_NBANDS][ECS_NCOL];   /* per-band COLOR operands  */
+static UWORD *s_cop_blk[ECS_NBANDS];             /* band b's block (b >= 1) */
 
 #define R_BPLCON0  0x100
 #define R_BPLCON1  0x102
@@ -156,6 +161,7 @@ static UWORD *s_cop_pal[ECS_NBANDS][ECS_NCOL];   /* per-band COLOR operands  */
 #define R_DDFSTOP  0x094
 #define R_BPL1PTH  0x0E0                 /* +4 per plane */
 #define R_COLOR00  0x180
+#define R_NOOP     0x1FE
 
 static UWORD *cop_move(UWORD *cl, UWORD reg, UWORD val)
 {
@@ -170,6 +176,96 @@ static UWORD *cop_wait(UWORD *cl, short vpos, short hpos)
 	*cl++ = 0xFFFE;                  /* compare all bits, blitter-finish off */
 	return cl;
 }
+
+/* The beam's line, 0..312. */
+static short ecs_beam_line(void)
+{
+	ULONG v = *(volatile ULONG *)&CUSTOM->vposr;
+
+	return (short)((v >> 8) & 0x1FF);
+}
+
+/* Write band b's block: its 32 COLOR writes in the order copsched.h finds
+ * (`last_old`/`first_new` as cs_schedule takes them, NULL for none in use,
+ * when nothing is known: the first build), with vals[] the colour words.
+ *
+ * ★ #167. The block used to be 32 moves from (line - 1, CCK 200), and the
+ * comment above it reckoned the display closed at CCK 193. DIWSTOP's 0xC1
+ * is lores pixel 0x1C1, CCK 224: the moves ran from the last 24 colour
+ * clocks of the line above the boundary well into the boundary line's
+ * first 64, and the blank between holds about 15 of them. On screen, short
+ * streaks at the right of the line above a boundary and the left of the
+ * boundary line (game rows mod 8 == 7 and 0), on amiberry and on the
+ * MiSTer's Minimig alike. A register only shows where its pixels are, so
+ * copsched.h orders the writes by when each is last and first used.
+ *
+ * The block is rewritten in place, so it is written only while the beam
+ * is clear of the two lines it runs on: the copper never fetches half an
+ * instruction. `wait` 0 at build time (no copper running yet). */
+static void cop_band_block(short b, const short *last_old, const UWORD *vals,
+                           short wait)
+{
+	static short   lo_none[ECS_NCOL], fn_none[ECS_NCOL];
+	static short   init;
+	unsigned char  ch[ECS_NCOL];
+	cs_write       wr[ECS_NCOL];
+	UWORD          buf[COP_BLK * 2], *cl = buf, *at[ECS_NCOL];
+	short          line = (short)(0x2C + b * ECS_RPB), c, k;
+	const short   *lo, *fn;
+
+	if (!init) {
+		for (c = 0; c < ECS_NCOL; c++) {
+			lo_none[c] = -1;
+			fn_none[c] = ECS_W;
+		}
+		init = 1;
+	}
+	lo = last_old ? last_old : lo_none;
+	fn = last_old ? last_old + ECS_NCOL : fn_none;
+	for (c = 0; c < ECS_NCOL; c++)
+		ch[c] = (unsigned char)(last_old && vals[c] != *s_cop_pal[b - 1][c]);
+	(void)cs_schedule(lo, fn, ch, wr);
+
+	for (k = 0; k < ECS_NCOL; k++) {
+		if (wr[k].wait != CS_NONE) {
+			short t = wr[k].wait, v = (short)(line - 1), h;
+
+			if (t >= CS_LINE) {
+				v = line;
+				t = (short)(t - CS_LINE);
+			}
+			h = (short)((t + 3) / 4);       /* CCK / 2, rounded up */
+			if (h > 0x71) {
+				v = line;
+				h = 0;
+			}
+			cl = cop_wait(cl, v, h);
+		}
+		at[wr[k].reg] = cl + 1;
+		cl = cop_move(cl, (UWORD)(R_COLOR00 + wr[k].reg * 2), vals[wr[k].reg]);
+	}
+	while (cl < buf + COP_BLK * 2)
+		cl = cop_move(cl, R_NOOP, 0);
+
+	if (memcmp(buf, s_cop_blk[b], sizeof buf) == 0)
+		return;                 /* the same block: nothing to rewrite */
+	if (wait) {
+		short top = (short)(line - 1 - 24), v;
+
+		for (;;) {
+			v = ecs_beam_line();
+			if (v < top || v > line + 1)
+				break;
+		}
+	}
+	for (k = 0; k < COP_BLK * 2; k++)
+		s_cop_blk[b][k] = buf[k];
+	for (c = 0; c < ECS_NCOL; c++)
+		s_cop_pal[b][c] = s_cop_blk[b] + (at[c] - buf);
+}
+
+static void ecs_cop_schedule(short b);
+static void ecs_cop_schedule_all(void);
 
 static void cop_build(void)
 {
@@ -198,44 +294,18 @@ static void cop_build(void)
 		s_cop_pal[0][c] = cl + 1;
 		cl = cop_move(cl, (UWORD)(R_COLOR00 + c * 2), 0);
 	}
-	/* Bands 1..N-1: reload during the PRECEDING line's blanking.
-	 *
-	 * ★ #167. This used to wait for the band's OWN first scanline at
-	 * hpos 0 and then issue the 32 COLOR moves. That does not fit: a
-	 * copper MOVE costs 2 copper cycles = 4 colour clocks, so 32 of them
-	 * need 128 CCK, and the display window opens at DIWSTRT hpos 0x81 =
-	 * 129 CCK. One colour clock of margin — before the four memory-refresh
-	 * slots at the top of every scanline are subtracted, and before any
-	 * blitter contention. So the tail of the palette load lands INSIDE the
-	 * visible line, or slips a whole line, and that scanline is displayed
-	 * with the previous band's colours for the registers that had not been
-	 * rewritten yet.
-	 *
-	 * On screen that is a thin wrong-coloured line at every band boundary —
-	 * DASHED, because only the pixels whose slots differ between the two
-	 * bands' palettes look wrong. Reported from the real A500 as "the
-	 * bigpics all had leftover pixels"; measured here, every artefact row
-	 * sat at an exact multiple of ECS_RPB (game rows 32, 48, 56, 72, 80,
-	 * 96 — mod 8 == 0), and the same rows appeared on two different
-	 * pictures, which is what proved it positional rather than content.
-	 * The Falcon renders the same picture from the same save with no
-	 * artefacts at all: no copper, no band palettes.
-	 *
-	 * Waiting on (line - 1, late hpos) instead gives the load the tail of
-	 * the previous line plus the whole horizontal blank — comfortably more
-	 * than the 128 CCK it needs — so every register is in place before the
-	 * band's first pixel. hpos 0x64 = CCK 200, past DIWSTOP's 0xC1 = 193,
-	 * so nothing is written while the previous line is still displaying.
-	 * b starts at 1, so line - 1 >= 0x2C + ECS_RPB - 1 and the wait can
-	 * never precede the display window's first line. */
+	/* Bands 1..N-1: one block each, written by cop_band_block. Until the
+	 * first cut they hold zeros in the default order. */
 	for (b = 1; b < ECS_NBANDS; b++) {
-		short line = (short)(0x2C + b * ECS_RPB);
+		s_cop_blk[b] = cl;
+		cl += COP_BLK * 2;
+	}
+	for (b = 1; b < ECS_NBANDS; b++) {
+		UWORD vals[ECS_NCOL];
 
-		cl = cop_wait(cl, (short)(line - 1), 0x64);
-		for (c = 0; c < ECS_NCOL; c++) {
-			s_cop_pal[b][c] = cl + 1;
-			cl = cop_move(cl, (UWORD)(R_COLOR00 + c * 2), 0);
-		}
+		for (c = 0; c < ECS_NCOL; c++)
+			vals[c] = 0;
+		cop_band_block(b, NULL, vals, 0);
 	}
 
 	*cl++ = 0xFFFF;
@@ -664,6 +734,7 @@ static void ecs_repalette(void)
 	 * no slot number moves, so the planes on screen stay valid. */
 	for (b = 1; b < ECS_NBANDS; b++)
 		*s_cop_pal[b][0] = *s_cop_pal[0][0];
+	ecs_cop_schedule_all();         /* which registers change has moved */
 #ifdef FRUA_ECSTITLE
 	/* #16: how many band slots just took a SENTINEL colour from their
 	 * representative? A slot painted magenta paints every pixel mapped to
@@ -1129,6 +1200,65 @@ static void epc_append(ULONG ch, ULONG fh)
  * from computing them so a full render can install the new palette AT THE
  * FLIP rather than 12 seconds ahead of the planes it belongs to (see the
  * comment at the end of ecs_reband). */
+/* #167: reorder band b's colour writes (b >= 1) for the frame as it is
+ * now: which register each pixel of the boundary's two lines uses, through
+ * the bands' remaps. Run after every recut or repalette, and for a band
+ * whose free slot took new ink. */
+static void ecs_cop_schedule(short b)
+{
+	short use[2 * ECS_NCOL];          /* last_old[32], first_new[32] */
+	UWORD vals[ECS_NCOL];
+	const unsigned char *r0 = s_chunky + (long)(b * ECS_RPB - 1) * ECS_W;
+	const unsigned char *r1 = r0 + ECS_W;
+	const unsigned char *m0 = s_band_remap + (long)(b - 1) * 256;
+	const unsigned char *m1 = s_band_remap + (long)b * 256;
+	short x, c;
+
+	if (b < 1 || b >= ECS_NBANDS || s_cop_blk[b] == NULL)
+		return;
+	for (c = 0; c < ECS_NCOL; c++) {
+		use[c] = -1;
+		use[ECS_NCOL + c] = ECS_W;
+		vals[c] = *s_cop_pal[b][c];
+	}
+	for (x = 0; x < ECS_W; x++)
+		use[m0[r0[x]] & (ECS_NCOL - 1)] = x;
+	for (x = ECS_W - 1; x >= 0; x--)
+		use[ECS_NCOL + (m1[r1[x]] & (ECS_NCOL - 1))] = x;
+	cop_band_block(b, use, vals, 1);
+}
+
+static void ecs_cop_schedule_all(void)
+{
+	short b;
+
+	for (b = 1; b < ECS_NBANDS; b++)
+		ecs_cop_schedule(b);
+}
+
+/* The schedule holds for the frame it was made from: the title's pictures
+ * and text are drawn into the screen after the cut, under the same
+ * palettes, and a boundary line that gains pixels in a register the
+ * schedule thought free shows the streak again (seen on the Minimig).
+ * Re-time each band whose boundary lines (its first, the one above) are
+ * among rows y0..y1-1, or only those `chg` marks. */
+static void ecs_cop_resched_rows(short y0, short y1, const unsigned char *chg)
+{
+	short b;
+
+	if (!s_have_pal)
+		return;
+	for (b = 1; b < ECS_NBANDS; b++) {
+		short r0 = (short)(b * ECS_RPB - 1), r1 = (short)(b * ECS_RPB);
+
+		if (r1 < y0 || r0 >= y1)
+			continue;
+		if (chg != NULL && !chg[r0] && !chg[r1])
+			continue;
+		ecs_cop_schedule(b);
+	}
+}
+
 static short e_cop_pending;
 
 static void ecs_cop_pal_commit(void)
@@ -1143,7 +1273,20 @@ static void ecs_cop_pal_commit(void)
 			                          | ((bp[i * 3 + 1] >> 4) << 4)
 			                          | (bp[i * 3 + 2] >> 4));
 	}
+	ecs_cop_schedule_all();
 	e_cop_pending = 0;
+#ifdef FRUA_COPDUMP
+	{
+		/* the whole copper list as the hardware runs it (#167) */
+		FILE *f = fopen("PROGDIR:COPDUMP.BIN", "wb");
+
+		if (f) {
+			fwrite(s_cop, COP_WORDS * sizeof(UWORD), 1, f);
+			fwrite(s_band_pal, sizeof s_band_pal, 1, f);
+			fclose(f);
+		}
+	}
+#endif
 }
 
 #ifdef FRUA_LOGTICKS
@@ -1806,10 +1949,12 @@ static void ecs_mark_changed(void)
 static short ecs_ink_adopt_scan(void)
 {
 	short y, adopted = 0;
+	unsigned char moved[ECS_NBANDS];
 
 	if (!ecs_ink_adopt || !s_have_pal || !e_quant_valid)
 		return 0;
 
+	memset(moved, 0, sizeof moved);
 	for (y = 0; y < ECS_H; y++) {
 		short band;
 		const unsigned char *row;
@@ -1864,6 +2009,7 @@ static short ecs_ink_adopt_scan(void)
 				(UWORD)(((bpal[slot * 3 + 0] >> 4) << 8)
 					  | ((bpal[slot * 3 + 1] >> 4) << 4)
 					  |  (bpal[slot * 3 + 2] >> 4));
+			moved[band] = 1;
 			adopted++;
 #ifdef FRUA_PLANAR
 			/* Rows in this band already stamped by a draw-time writer used the
@@ -1882,8 +2028,19 @@ static short ecs_ink_adopt_scan(void)
 #endif
 		}
 	}
-	if (adopted)
+	if (adopted) {
+		short b;
+
+		/* the slot changed colour between this band and both neighbours:
+		 * its write must be timed as a change now (#167) */
+		for (b = 0; b < ECS_NBANDS; b++)
+			if (moved[b]) {
+				ecs_cop_schedule(b);
+				if (b + 1 < ECS_NBANDS && !moved[b + 1])
+					ecs_cop_schedule((short)(b + 1));
+			}
 		dbg_log_num("ecs: ink adopted free slots = ", (long)adopted);
+	}
 	return adopted;
 }
 
@@ -2223,6 +2380,7 @@ static void ecs_present(void)
 				nchg += e_chg[y];       /* marked above */
 				e_pend[y] = 0;
 			}
+			ecs_cop_resched_rows(0, ECS_H, e_chg);  /* #167 */
 			EPH(3);
 			if (nchg >= ECS_TEARFREE_ROWS) {
 #ifdef FRUA_ECSTRACE
@@ -2376,6 +2534,7 @@ static void ecs_present_rect(short x, short y, short w, short h)
 	ap_rr_px += (long)w * h;
 	ap_conv_t += amiga_prof_rl() - ap_c0; ap_conv_rows += h; }
 #endif
+	ecs_cop_resched_rows(y, (short)(y + h), NULL);  /* #167 */
 	/* Keep the row-diff shadow current for the converted spans. */
 	{
 		short r;
