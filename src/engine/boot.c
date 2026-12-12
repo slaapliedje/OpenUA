@@ -109169,13 +109169,6 @@ static long gbs_dax_file_block(const char *name, int id, unsigned char *out, lon
 static gbv1_art *g_gbv1;                      /* NewPtr'd on first use */
 static short     g_gbv1_key[7] = { -2 };      /* what g_gbv1 was loaded for */
 
-static int gbs1_view_on(void)
-{
-	return g_gbs_active
-	    && (g_gbs_dialect == ECL_GEN1 || g_gbs_dialect == ECL_GEN1_DOK)
-	    && ecl_peek(&g_gbs_vm, GBS1_CELL_DUNGEON) != 0;
-}
-
 static unsigned gbs1_view_wall(void *ctx, int x, int y, int d)
 {
 	const unsigned char *lvl = (const unsigned char *)ctx;
@@ -109316,11 +109309,24 @@ static int gbs1_view_draw(unsigned char *out)
 	unsigned char desc = 0;
 	int   outdoor, sky;
 
-	if (!gbs1_view_on() || lvl == NULL)
+	/* In these games' areas FRUA's renderer never draws: its walls are
+	 * not theirs, and the engine's map there may be some other area.
+	 * Outside a dungeon the games draw no 3D view at all (COAB calls
+	 * Draw3dWorld only in a dungeon; the overland has its own screen),
+	 * and where the view's art is missing (no WALLDEF block loaded yet,
+	 * as a save loads) there is nothing of theirs to draw: the window is
+	 * left empty until the script's picture or the view goes up. FRUA's
+	 * stone walls showed there before Champions' outpost picture (save
+	 * C, seen on the ECS, where the picture takes long to arrive). */
+	if (!g_gbs_active || lvl == NULL
+	 || (g_gbs_dialect != ECL_GEN1 && g_gbs_dialect != ECL_GEN1_DOK))
 		return 0;
-	gbs1_view_load();
-	if (g_gbv1 == NULL || !(g_gbv1->have[0] | g_gbv1->have[1] | g_gbv1->have[2]))
-		return 0;
+	if (ecl_peek(&g_gbs_vm, GBS1_CELL_DUNGEON) == 0
+	 || (gbs1_view_load(), g_gbv1 == NULL)
+	 || !(g_gbv1->have[0] | g_gbv1->have[1] | g_gbv1->have[2])) {
+		memset(out, 0, (size_t)GBV1_SIDE * GBV1_SIDE);
+		return 1;
+	}
 	if (x >= 0 && x < g_gbs_w && y >= 0 && y < g_gbs_h)
 		desc = g_gbs_desc[GBS_HDR + (long)y * g_gbs_w + x];
 	outdoor = desc < 0x80;              /* COAB ovr029: the roof byte */
