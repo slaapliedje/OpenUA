@@ -566,7 +566,10 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   0x4bfd). Port and DOS match pixel for pixel in Kalaman (DOS EGA
   captures with DOSBox Ctrl+F5, view at 24,24). On
   the ST the palette cache re-cuts a group with more than 4 indices its
-  pinned cut never saw (`ST_PC_NEWMAX`), or that view came out grey. The
+  pinned cut never saw (`ST_PC_NEWMAX`), or that view came out grey;
+  and a view of at most 12 colours keeps them exact (`st_vp_force`,
+  quantize.h `quant_force`), or the frame's shades took half the 16 slots
+  and Kalaman's 11-12 EGA colours came out as 8. The
   games' pictures all install the same 16 EGA entries, so on the
   quantising machines (ST, ECS) a picture must not reuse the previous
   one's cut: jt1066 commits at least 32 entries (a smaller write is

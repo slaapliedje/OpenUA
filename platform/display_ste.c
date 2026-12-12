@@ -933,6 +933,51 @@ static void st_group_layout(void)
 	s_grp_b0[3] = ST_NBANDS;
 }
 
+/* The viewport group's colours, to keep exact (quantize.h quant_force), when
+ * the 3D view needs few enough of them: the Gold Box games' views are 11-12
+ * EGA colours, and on the viewport rows the stone frame's shades took half the
+ * group's 16 slots, so the view came out in 8 (Death Knights' Kalaman: brown
+ * and red, blue and light blue, cyan and green, the two magentas each one).
+ * A FRUA walk view has far more colours than that and keeps the plain cut.
+ * Distinct colours are counted as the ST will show them (snapped), so two
+ * indices of one colour count once. NULL when not to force. */
+static const unsigned char *st_vp_force(const unsigned char *src, short g,
+                                        unsigned char *force)
+{
+	unsigned char rgb[ST_NCOL * 3];
+	short x, y, k, nc = 0;
+
+	if (s_ngrp != 3 || g != 1 || !s_vp_active || s_vp_w <= 0 || s_vp_h <= 0)
+		return NULL;
+	memset(force, 0, 256);
+	for (y = s_vp_y; y < s_vp_y + s_vp_h && y < ST_H; y++) {
+		const unsigned char *row = src + (long)y * ST_W;
+
+		for (x = s_vp_x; x < s_vp_x + s_vp_w && x < ST_W; x++) {
+			unsigned char c = row[x];
+			unsigned char r, gg, b;
+
+			if (force[c])
+				continue;
+			force[c] = 1;
+			r  = quant_snap(s_clut[c * 3 + 0], ST_BITS);
+			gg = quant_snap(s_clut[c * 3 + 1], ST_BITS);
+			b  = quant_snap(s_clut[c * 3 + 2], ST_BITS);
+			for (k = 0; k < nc; k++)
+				if (rgb[k * 3] == r && rgb[k * 3 + 1] == gg
+				 && rgb[k * 3 + 2] == b)
+					break;
+			if (k < nc)
+				continue;
+			if (nc >= ST_NCOL - QUANT_FORCE_SPARE)
+				return NULL;            /* too many: the plain cut */
+			rgb[nc * 3] = r; rgb[nc * 3 + 1] = gg; rgb[nc * 3 + 2] = b;
+			nc++;
+		}
+	}
+	return nc > 0 ? force : NULL;
+}
+
 /* Fan the groups out into the per-band arrays the rest of the backend reads:
  * the c2p picks its LUT with band = y * ST_NBANDS / ST_H, and so does every
  * draw-time writer in the engine (dsp_planar_remap). Neither knows about
@@ -1779,8 +1824,12 @@ static void st_reband(void)
 				s_grem[g][i] = (unsigned char)best;
 			}
 		} else {
+			unsigned char force[256];
+
+			quant_force = st_vp_force(qsrc, g, force);
 			quant_banded(qsrc + n0, ST_W, (short)(y1 - y0), s_clut,
 			             1, ST_NCOL, ST_BITS, s_gpal[g], s_grem[g]);
+			quant_force = NULL;
 		}
 		if (!first) {
 #ifdef FRUA_STPROF
