@@ -803,12 +803,13 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   exit is checked with HEIRS GEO017 event 0 (build with
   `-DFRUA_ENTRY_LEVEL=17 -DFRUA_ENTRY_COL=1 -DFRUA_ENTRY_ROW=1
   -DFRUA_ENTRY_FACING=6`, keys Return Up y): the party lands on area 1
-  and Encamp answers at once. **OPEN:** HEIRS's illustrated overland map
-  stays BLACK (only the party dot shows) on every overland entry — a
-  passage, a game started there, leaving camp — until the first move.
-  jt935's first-entry arm does run (jt214 + jt44, palette committed), and
-  a full present after it changes nothing; what the move's redraw does
-  differently is the next question.
+  and Encamp answers at once. HEIRS's overland map draws on entry now
+  (2026-12-13: the old "black until the first move" no longer shows);
+  what remained was the party's mark missing after camp, because
+  jt935's first-entry L2cf4, the Mac's own mark on the overland, had
+  been gated to the area editor as a "cursor". `g_ov_mark_on` keeps the
+  port's entry draw from drawing it a second time (a ghost after the
+  step).
 - **Shops are opcode 0x3c** (PROTECTION in Greybox's table) with a shop type
   1..9; the stock lists live in DQK.EXE, which the engine reads them from
   (`src/engine/gbitems.c`, at fixed positions with sums; a design without

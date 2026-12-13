@@ -4054,6 +4054,9 @@ static void  jt119(short x, short y, short c, short d);
 static short jt995(short top, short left, short style, short size_high, short mode);
 static void  jt1001(short a, short b, short c, short d);
 static int   gbs_ov_mark(short x, short y);
+/* PORT: the mark is on the map now (l2cf4 drew it; jt928 took it off,
+ * jt214 painted the map over it). */
+static char  g_ov_mark_on;
 static void  l2cf4(void) __attribute__((unused));
 static void  l2cf4(void)
 {
@@ -4062,6 +4065,7 @@ static void  l2cf4(void)
 	short y = (short)(((hdr[37] + 1) << 2) + 8000);   /* row -> y  (0x2d08-0x2d1c) */
 
 	jt119(x, y, 4, 4);                                 /* 0x2d24 stroke the box */
+	g_ov_mark_on = 1;
 	if (gbs_ov_mark(x, y))                             /* PORT: Champions' own */
 		return;
 	if (jt1200() == 3)                                 /* 0x2d2a-0x2d32 */
@@ -4288,14 +4292,14 @@ static void jt935(void)
 	 && g_a5_byte(-23188) != 0) {                   /* first-entry full redraw */
 		jt214();
 		jt44();
-		/* L2cf4 strokes the GEO-editor's selection box + cursor (the yellow
-		 * mark) at the design header's cell. That belongs to the design editor,
-		 * not Begin-Adventuring play; the port shares jt935 for both, so gate it
-		 * to the editor context (g_geo_editor_active — the l0096 mode-loop flag;
-		 * the old g_a5_-18485 == 5 test never fired, the port writes no 5) —
-		 * the editor keeps its cursor, play shows no stray mark. */
-		if (g_geo_editor_active)
-			l2cf4();
+		/* L2cf4 is the party's mark at the header's square (hdr[38] the
+		 * column, hdr[37] the row). This arm runs only on the overland
+		 * (record[34] == 0, record[36] == 1), where the mark is the
+		 * party, so it is drawn in play too, as the Mac draws it; it was
+		 * once taken for an editor cursor and left out of play, and the
+		 * overland came back from camp with no party on it. jt214 has
+		 * just repainted the map, so L2cf4's save under it is clean. */
+		l2cf4();
 		g_a5_byte(-23188) = 0;                  /* L007c */
 		return;
 	}
@@ -5346,16 +5350,13 @@ static void jt948(void)
 			l709e((short)h[49]);
 		}
 
-		/* PORT (overland): draw the initial party marker before the first
-		 * command. On the Mac the marker only ever appears through L3a28
-		 * (JT[928] restore-under + JT[927] draw), so the FIRST move's
-		 * restore blits the never-primed -18288 save buffer — a stale (or,
-		 * on our clean boot, zeroed = black) 4x4 cell at the entry square
-		 * that then poisons every later save/restore of that cell. Drawing
-		 * the marker here runs JT[119]'s save against the real just-painted
-		 * terrain, so the chain starts clean — and matches DOS FRUA, where
-		 * the party icon is visible at entry before any move. */
-		if ((short)g_a5_18878 <= 4 && g_a5_27990 == 3)
+		/* PORT (overland): draw the party marker before the first command
+		 * if jt935's first-entry redraw has not (its L2cf4 is the Mac's
+		 * own). Without a mark the FIRST move's JT[928] would restore a
+		 * never-primed -18288 save buffer (black on our clean boot) at the
+		 * entry square; drawing it twice would save the mark itself and
+		 * leave it standing after the step. */
+		if ((short)g_a5_18878 <= 4 && g_a5_27990 == 3 && !g_ov_mark_on)
 			l2cf4();
 #ifndef FRUA_SKIP_ENTRY_EVENTS
 		/* PORT (ADR-0026): play resumed from a Champions or Death Knights
@@ -21119,6 +21120,7 @@ static void jt214(void)
 	short id, gen;
 
 	PROBE("jt214");
+	g_ov_mark_on = 0;               /* PORT: the map goes over the mark */
 
 	/* the generic background id (rec[19] + 239) */
 	gen = (short)((rec != NULL ? (short)(unsigned char)rec[19] : 0) + 239);
@@ -83805,6 +83807,7 @@ static void jt928(void)
 	short y = (short)(((short)(rec[37] + 1) << 2) + 8000);
 
 	PROBE("jt928");
+	g_ov_mark_on = 0;
 	jt122(x, y, (short)4, (short)4);
 }
 
