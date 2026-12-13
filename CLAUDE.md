@@ -665,7 +665,12 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   Queen each have their own operand table; a wrong one shows as undecodable
   or doubly-claimed bytes). The opcode tables and semantics are the Greybox
   project's (`kblood/Greybox_CombinedGoldbox`, 0BSD) — go there before
-  guessing at an opcode.
+  guessing at an opcode. OpenGoldBox (`jjanow/OpenGoldBox`, MIT) lists
+  about 230 bugs in the original DOS programs (Pool of Radiance, Curse,
+  Silver Blades, Pools of Darkness) with their START.EXE/GAME.OVR offsets
+  in `docs/re/original-bugs.md`; much of that code is the same engine as
+  Champions', Death Knights' and FRUA's, so check it before copying a
+  routine faithfully, and confirm in our own binary.
 - **`src/engine/ecl.c` is plain C99 with no engine, shim or platform headers**,
   so it builds on the host for `tests/test_ecl_c.py`. Keep it that way: what a
   script does TO THE GAME goes through the one host callback.
