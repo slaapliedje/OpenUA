@@ -119,15 +119,17 @@ atari_img "$OUT/openua-falcon-$VERSION.st" 1440 "$WORK" \
 rm -f "$WORK/FRUA.PRG"
 
 say "Mega ST / STE — 720 KB, compressed (the binary is $(wc -c < "$ST/frua.prg") bytes)"
-# The engine AND uainst go inside the one zip: since v1.0.1 the zipped engine
-# (~594 KB) plus a loose UAINST.TTP (~203 KB) no longer fit a 720K disk.
-( cd "$ST" && zip -q -9 "$WORK/FRUA.ZIP" frua.prg UAINST.TTP )
+# The engine alone: since v1.0.3 the engine and uainst zipped together
+# (~733 KB) outgrew a 720K disk, as the loose pair did at v1.0.1. UAINST.TTP
+# is in the release zip and on the Gotek image.
+( cd "$ST" && zip -q -9 "$WORK/FRUA.ZIP" frua.prg )
 STBYTES=$(wc -c < "$ST/frua.prg" | tr -d ' ')
 readme "$WORK/README.TXT" "Atari ST / STE / Mega ST" \
 	"FRUA.ZIP    the engine (FRUA.PRG, $STBYTES bytes unpacked, more than" \
-	"            this 720K disk holds) and UAINST.TTP, which installs a DOS" \
-	"            fan module from its ZIP. Unpack it onto your hard disk / CF" \
-	"            (PC-side is easiest) and run FRUA.PRG there." \
+	"            this 720K disk holds). Unpack it onto your hard disk / CF" \
+	"            (PC-side is easiest) and run FRUA.PRG there. UAINST.TTP," \
+	"            which installs a DOS fan module from its ZIP, is in the" \
+	"            release zip and on the Gotek image." \
 	"" \
 	"Needs 2 MB and a colour monitor. ST-low, 16 colours."
 atari_img "$OUT/openua-atari-st-$VERSION.st" 720 "$WORK" \
@@ -140,10 +142,13 @@ say "Atari ST on a GOTEK — 1.44 MB at 150 rpm, binary raw"
 # WD1772 is locked to still yields 18 sectors per track. Verified in Hatari:
 # the ST binary autostarts from a 1.44 MB image on `--machine st`.
 cp "$ST/frua.prg" "$WORK/FRUA.PRG"
-printf '1 1 OpenUA engine (ST Gotek)\nFRUA.PRG FRUA.PRG\nUAINST.TTP UAINST.TTP\n' > "$WORK/ENGINE.LST"
+# The engine alone: since v1.0.3 it and UAINST.TTP (1.46 MB) outgrew the
+# disk; UAINST.TTP is in the release zip.
+printf '1 1 OpenUA engine (ST Gotek)\nFRUA.PRG FRUA.PRG\n' > "$WORK/ENGINE.LST"
 readme "$WORK/README.TXT" "Atari ST / STE / Mega ST — GOTEK IMAGE" \
 	"FRUA.PRG    the engine, ready to copy off — no unzip step." \
-	"UAINST.TTP  installs a DOS fan module from its ZIP." \
+	"UAINST.TTP, which installs a DOS fan module from its ZIP, is in the" \
+	"release zip: it no longer fits beside the engine here." \
 	"" \
 	"THIS IS A GOTEK / HxC IMAGE, NOT A REAL FLOPPY. It needs FlashFloppy" \
 	"and the IMG.CFG stanza shipped beside it, because a stock ST cannot" \
@@ -153,7 +158,7 @@ readme "$WORK/README.TXT" "Atari ST / STE / Mega ST — GOTEK IMAGE" \
 	"" \
 	"With a real drive, use the 720K disk instead."
 atari_img "$OUT/openua-st-gotek-$VERSION.st" 1440 "$WORK" \
-	FRUA.PRG UAINST.TTP README.TXT ENGINE.LST
+	FRUA.PRG README.TXT ENGINE.LST
 rm -f "$WORK/FRUA.PRG"
 
 # --- Amiga: FFS ADF -------------------------------------------------------
