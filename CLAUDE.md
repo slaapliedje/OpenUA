@@ -378,10 +378,15 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   the design folder on first open (`gbs_dax_art`: PICG/BIGPIC/SPRIT.ctl
   from PIC/BIGPIC/SPRIT1..9.DAX, `src/engine/gbdaxart.c`, reference
   `tools/gbdaxart.py`); a big picture n is FRUA's n + 128. The Amiga
-  releases' redrawn 32-colour art (.DAA, `tools/gbdaa.py`) goes in the
-  same libraries by `tools/gbdaaart.py DOS_DIR AMIGA_DIR DESIGN` (Python
-  only so far; the engine uses the files it finds), matched by picture
-  number, a DOS picture kept where the Amiga has none. Their
+  releases' redrawn 32-colour art (.DAA) goes in the same libraries,
+  matched by picture number, a DOS picture kept where the Amiga has none:
+  the engine builds them from PIC/BIGPIC/SPRIT<n>.DAA in the design folder
+  or its AMIGA folder (`gbs_daa_index`, src/engine/gbdaa.c, reference
+  tools/gbdaa.py and `tools/gbdaaart.py DOS_DIR AMIGA_DIR DESIGN`, held
+  byte for byte by tests/test_gbdaa_c.py; checked identical in the engine
+  on Death Knights). Such a library ends in "Amga" past its declared size;
+  one without it is rebuilt once the .DAA files are there
+  (`gbs_game_art_broken`). Their
   libraries start at PICG because PICA..PICF must stay FRUA's: the
   engine's own screens name those by picture number (the treasure after
   a fight asks PICB). Champions numbers its pictures again in each PIC

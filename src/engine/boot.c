@@ -68,6 +68,7 @@
 #include "gbmaps.h"           /* ADR-0026: its maps                        */
 #include "gbdax.h"            /* ADR-0026: Champions' and Death Knights' .DAX */
 #include "gbdaxart.h"         /* ADR-0026: ... and their pictures         */
+#include "gbdaa.h"            /* ADR-0026: ... and the Amiga releases' art */
 #include "gbview.h"           /* ADR-0026: ... and Champions' 3D view     */
 #include "gbdaxmon.h"         /* ADR-0026: ... their monsters and items   */
 #include "gbsave.h"           /* ADR-0026: its saved games                 */
@@ -108332,6 +108333,98 @@ static int gbs_dax_perfile(void)
 	return dup;
 }
 
+/* THE AMIGA RELEASES' ART (src/engine/gbdaa.c, reference tools/gbdaaart.py):
+ * <kind>1..9.DAA in the design folder or its AMIGA folder. The Amiga
+ * splits the pictures over other files than DOS, but an id names the same
+ * picture in both, so a DOS id is looked for in every .DAA of its kind,
+ * the first file's first. Only the tables are read up front; a block is
+ * read when it is converted. */
+typedef struct { unsigned char file; gbdaa_ent e; } gbs_daa_at;
+static gbs_daa_at    g_gbs_daa[256];
+static unsigned char g_gbs_daa_has[256];
+static char          g_gbs_daa_kind[8];
+
+static short gbs_open_daa(const char *kind, int f)
+{
+	static const char *const sub[] = { "", "AMIGA\\" };
+	char  dpath[202], file[24];
+	short k, refnum;
+
+	for (k = 0; k < 2; k++) {
+		strcpy(file, sub[k]);           /* not jt431: see gbs_read_game */
+		jt394(file + strlen(file), "%s%d.DAA", kind, f);
+		dpath[0] = 0;
+		jt431(dpath, &g_a5_31336);
+		jt431(dpath, file);
+		refnum = jt398(dpath, 0);
+		if (refnum >= 0)
+			return refnum;
+	}
+	return -1;
+}
+
+/* Read the tables of `kind`'s .DAA files: the number of ids found. */
+static int gbs_daa_index(const char *kind)
+{
+	static unsigned char head[2 + 9 * 256 + 2];
+	static gbdaa_ent     ent[300];
+	int f, i, c, n = 0;
+
+	memset(g_gbs_daa_has, 0, sizeof g_gbs_daa_has);
+	strcpy(g_gbs_daa_kind, kind);
+	for (f = 1; f <= 9; f++) {
+		short refnum = gbs_open_daa(kind, f);
+		long  flen = 0, base;
+
+		if (refnum < 0)
+			continue;
+		c = -1;
+		if (GetEOF(refnum, &flen) == noErr && jt401(refnum, head, (short)2) == 2
+		 && (base = gbdaa_base(head)) > 2 && base <= (long)sizeof head
+		 && jt401(refnum, head + 2, (short)(base - 2)) == base - 2)
+			c = gbdaa_table(head, base, flen, ent, 300);
+		jt411(refnum);
+		for (i = 0; i < c; i++)
+			if (!g_gbs_daa_has[ent[i].id]) {
+				g_gbs_daa_has[ent[i].id] = 1;
+				g_gbs_daa[ent[i].id].file = (unsigned char)f;
+				g_gbs_daa[ent[i].id].e = ent[i];
+				n++;
+			}
+	}
+	return n;
+}
+
+/* Block `id` of the indexed kind, unpacked into `out`: its length, or
+ * below 0 (no such block, or not one that reads). */
+static long gbs_daa_block(unsigned id, unsigned char *out, long max)
+{
+	const gbs_daa_at *a = &g_gbs_daa[id & 255];
+	unsigned char    *src;
+	short             refnum;
+	long              got = 0, n = -1;
+
+	if (id > 255 || !g_gbs_daa_has[id]
+	 || (refnum = gbs_open_daa(g_gbs_daa_kind, a->file)) < 0)
+		return -1;
+	src = (unsigned char *)NewPtr(a->e.plen > 0 ? a->e.plen : 1);
+	if (src != NULL && SetFPos(refnum, fsFromStart, a->e.off) == noErr) {
+		while (got < a->e.plen) {
+			short r = jt401(refnum, src + got, (short)(a->e.plen - got > 16384
+			                                    ? 16384 : a->e.plen - got));
+			if (r <= 0)
+				break;
+			got += r;
+		}
+		if (got == a->e.plen)
+			n = gbdaa_unpack(&a->e, src, out, max);
+	}
+	if (src != NULL)
+		DisposePtr((Ptr)src);
+	jt411(refnum);
+	return n;
+}
+
 /* Champions' and Death Knights' pictures (PIC1..9.DAX, BIGPIC1..9.DAX) and
  * monster sprites (SPRIT1..9.DAX, SPRIT.CTL; gbda_sprite) as
  * the picture library `out` (PICG.CTL, BIGPIC.CTL in the design folder),
@@ -108341,14 +108434,17 @@ static int gbs_dax_perfile(void)
  * `shift` higher (the big pictures, 112.., are FRUA's 240..). Two passes,
  * so no more than one archive and one picture are held at a time; an id
  * an archive lists twice (Champions' PIC1.DAX lists 34 twice) is written
- * once, its first block, as pass 0 counted it. Returns 1 when `out` was
- * written. */
+ * once, its first block, as pass 0 counted it. A picture the Amiga
+ * release has (gbs_daa_index) is its, the DOS one otherwise, and a library
+ * holding any ends in GBDAA_TRAILER (gbdaaart.build). Returns 1 when `out`
+ * was written. */
 
 static int gbs_dax_art(const char *kind, unsigned shift, const char *out,
                        int only)
 {
 	static unsigned      id[GBS_DAX_PICS];
 	static unsigned char fileof[GBS_DAX_PICS], written[GBS_DAX_PICS];
+	static unsigned char from_daa[GBS_DAX_PICS];
 	static long          size[GBS_DAX_PICS];
 	static unsigned char head[GBDA_HDR + 4 * (GBS_DAX_PICS + 2) + 2 + 4 * GBS_DAX_PICS];
 	unsigned char *blk = (unsigned char *)NewPtr(65536L);
@@ -108356,10 +108452,12 @@ static int gbs_dax_art(const char *kind, unsigned shift, const char *out,
 	unsigned char  pname[256];
 	unsigned       n = 0, k;
 	int            pass, f, ok = 0, sprite = strcmp(kind, "SPRIT") == 0;
+	int            big = strcmp(kind, "BIGPIC") == 0, ami, used = 0;
 	short          ref = -1;
 
 	if (blk == NULL || pic == NULL)
 		goto done;
+	ami = gbs_daa_index(kind);
 	for (pass = 0; pass < 2; pass++) {
 		if (pass == 1) {
 			long count, hl;
@@ -108416,6 +108514,17 @@ static int gbs_dax_art(const char *kind, unsigned shift, const char *out,
 							break;
 					if (j < n || n == GBS_DAX_PICS)
 						continue;       /* seen before */
+					if (ami && (bl = gbs_daa_block(ids[i], blk, 65536L)) > 0
+					 && (pl = big ? gbdaa_bigpicture(blk, bl, NULL, 0)
+					              : gbdaa_picture(blk, bl, sprite, NULL, 0)) > 0) {
+						id[n] = ids[i];
+						fileof[n] = (unsigned char)f;
+						size[n] = pl;
+						from_daa[n] = 1;
+						used = 1;
+						n++;
+						continue;
+					}
 					bl = gbdax_block(d, got, ids[i], blk, 65536L);
 					pl = bl <= 0 ? -1 : sprite ? gbda_sprite(blk, bl, NULL, 0)
 					                          : gbda_picture(blk, bl, NULL, 0);
@@ -108424,6 +108533,7 @@ static int gbs_dax_art(const char *kind, unsigned shift, const char *out,
 					id[n] = ids[i];
 					fileof[n] = (unsigned char)f;
 					size[n] = pl;
+					from_daa[n] = 0;
 					n++;
 				} else {
 					for (j = 0; j < n; j++)
@@ -108432,9 +108542,15 @@ static int gbs_dax_art(const char *kind, unsigned shift, const char *out,
 					if (j == n || written[j])
 						continue;       /* an id listed twice */
 					written[j] = 1;
-					bl = gbdax_block(d, got, ids[i], blk, 65536L);
-					pl = sprite ? gbda_sprite(blk, bl, pic, 131072L)
-					            : gbda_picture(blk, bl, pic, 131072L);
+					if (from_daa[j]) {
+						bl = gbs_daa_block(ids[i], blk, 65536L);
+						pl = bl <= 0 ? -1 : big ? gbdaa_bigpicture(blk, bl, pic, 131072L)
+						     : gbdaa_picture(blk, bl, sprite, pic, 131072L);
+					} else {
+						bl = gbdax_block(d, got, ids[i], blk, 65536L);
+						pl = sprite ? gbda_sprite(blk, bl, pic, 131072L)
+						            : gbda_picture(blk, bl, pic, 131072L);
+					}
 					if (pl != size[j]) {
 						DisposePtr((Ptr)d);
 						goto done;
@@ -108445,8 +108561,14 @@ static int gbs_dax_art(const char *kind, unsigned shift, const char *out,
 			DisposePtr((Ptr)d);
 		}
 	}
+	if (used) {
+		long t = 4;
+
+		(void)FSWrite(ref, &t, GBDAA_TRAILER);
+	}
 	ok = 1;
-	dbg_file_str("gbs: the game's pictures built: ", out);
+	dbg_file_str(used ? "gbs: the game's pictures built, the Amiga's: "
+	                  : "gbs: the game's pictures built: ", out);
 done:
 	if (ref >= 0)
 		FSClose(ref);
@@ -108463,8 +108585,10 @@ done:
  * or shorter than its own offset table says: what gbs_dax_art wrote
  * before it learned that an archive can list an id twice (v1.0.1-beta,
  * v1.0.2-beta; FRUA then reads past the pictures and reports a bad
- * library header). Such a file is deleted, so the open rebuilds it.
- * Each name is looked at once a run. 1 when it was deleted. */
+ * library header). Or one of DOS pictures alone (no GBDAA_TRAILER past
+ * its end) in a design that now has the Amiga release's .DAA of its kind.
+ * Such a file is deleted, so the open rebuilds it. Each name is looked at
+ * once a run. 1 when it was deleted. */
 static int gbs_game_art_broken(const char *name, const char *design_path)
 {
 	static char   seen[16][13];
@@ -108501,7 +108625,17 @@ static int gbs_game_art_broken(const char *name, const char *design_path)
 			if (jt401(refnum, tab, 4) != 4)
 				break;
 		want = (long)tab[0] << 24 | (long)tab[1] << 16 | (long)tab[2] << 8 | tab[3];
-		broken = k > cnt && want != len;
+		if (k <= cnt)
+			broken = 0;
+		else if (len == want + 4) {     /* the Amiga's, or no library of ours */
+			broken = !(SetFPos(refnum, fsFromStart, want) == noErr
+			           && jt401(refnum, tab, 4) == 4
+			           && memcmp(tab, GBDAA_TRAILER, 4) == 0);
+		} else if (len == want)         /* DOS alone: the Amiga's now? */
+			broken = gbs_daa_index(base[0] == 'P' && base[1] == 'I' ? "PIC"
+			                       : base) > 0;
+		else
+			broken = 1;
 	}
 	jt411(refnum);
 	if (!broken)
@@ -108510,7 +108644,7 @@ static int gbs_game_art_broken(const char *name, const char *design_path)
 	pname[0] = (unsigned char)k;
 	memcpy(pname + 1, design_path, (size_t)k);
 	(void)FSDelete((ConstStr255Param)pname, 0);
-	dbg_file_str("gbs: a broken library deleted: ", design_path);
+	dbg_file_str("gbs: a broken or stale library deleted: ", design_path);
 	return 1;
 }
 
