@@ -28,6 +28,11 @@ FRUA's own pictures span 32..255, so nothing else is drawn there while one
 shows. Animation timing is not carried (gbdaxart.py does not carry DOS's
 either).
 
+A library holding any Amiga picture ends in the 4 bytes "Amga" past its
+declared size (TRAILER): the engine (src/engine/gbdaa.c, which builds the
+same libraries itself when the design has the .DAA files) takes a library
+without them for one it built from DOS alone, and builds it again.
+
 A SPRITE's colours go to CLUT 176..207 (FRUA's own sprites use 176..255),
 each frame transparent where the Amiga leaves it see-through (method 23,
 type 7): colour 13 in Champions (the same magenta DOS masks), colour 16 in
@@ -53,6 +58,7 @@ import gbdaxart
 PIC_BASE = 32
 SPRITE_BASE = 176
 PIC_LETTER = "G"            # boot.c GBS_DAX_PIC_LETTER
+TRAILER = b"Amga"           # gbdaa.h GBDAA_TRAILER
 
 
 class DaaArtError(ValueError):
@@ -169,7 +175,7 @@ def build(dos_dir, amiga_dir, kind, paths, shift=0):
                 continue
             nd += 1
         out.append((bid, ent))
-    return library(out, shift), na, nd
+    return library(out, shift) + (TRAILER if na else b""), na, nd
 
 
 def build_all(dos_dir, amiga_dir, out_dir):

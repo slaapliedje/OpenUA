@@ -2,8 +2,8 @@
 
 Each test builds the archive from known pixels the way the Amiga files are
 laid out (tools/gbdaa.py's docstring) and reads them back. The game data is
-never committed; GBDAA_DIR names an unpacked WHDLoad data folder to also
-read every real archive.
+never committed; GBDAA_DIR names unpacked WHDLoad data folders (os.pathsep
+between them) to also read every real archive.
 """
 import glob
 import os
@@ -186,12 +186,12 @@ def test_not_an_archive():
         gbdaa.picture(bytes(20))
 
 
-REAL = os.environ.get("GBDAA_DIR")
+REAL = [d for d in os.environ.get("GBDAA_DIR", "").split(os.pathsep) if d]
 
 
 @pytest.mark.skipif(not REAL, reason="GBDAA_DIR not set (game data is not committed)")
 def test_every_real_archive_reads():
-    files = [f for f in glob.glob(os.path.join(REAL, "*"))
+    files = [f for d in REAL for f in glob.glob(os.path.join(d, "*"))
              if f.lower().endswith(".daa")
              and os.path.basename(f).lower() not in ("pointers.daa", "globals.daa")]
     assert files

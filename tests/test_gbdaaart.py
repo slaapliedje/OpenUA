@@ -139,3 +139,20 @@ def test_big_picture_from_an_image(tmp_path):
     assert [i for i, _ in library_ids(lib)] == [240]
     pic = entries(entries(lib)[1])
     assert unpack_rows(pic[1][8:], 16, 4) == [[32 + v for v in r] for r in rows]
+
+
+def test_trailer_only_with_amiga_pictures(tmp_path):
+    """A library holding an Amiga picture ends in TRAILER past its declared
+    size (the engine rebuilds one without it); one of DOS pictures alone
+    is gbdaxart's, unmarked."""
+    rng = random.Random(7)
+    ami = {"PIC1.DAA": archive6([(1, picture_block([(1, rand_rows(rng, 6, 24))]))])}
+    drnd = random.Random(8)
+    dos = {"PIC1.DAX": dax([(1, dos_block(drnd, [(8, 16)]))]),
+           "PIC2.DAX": dax([(3, dos_block(drnd, [(8, 16)]))])}
+    d, a = folders(tmp_path, dos, ami)
+    gbdaaart.build_all(d, a, str(tmp_path))
+    g, h = (tmp_path / "PICG.CTL").read_bytes(), (tmp_path / "PICH.CTL").read_bytes()
+    for lib, marked in ((g, True), (h, False)):
+        size = struct.unpack_from(">I", lib, 4)[0]
+        assert lib[size:] == (gbdaaart.TRAILER if marked else b"")
