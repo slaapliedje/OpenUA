@@ -108747,6 +108747,9 @@ static void gbs_panel(void)
 
 	if (g_a5_byte(-27990) != 4 || g_a5_28006 == 0)
 		return;
+	if (g_gbs_pic && g_gbs_pic_id >= 240)
+		return;     /* a big picture has the screen (l442e): no panel
+		             * over it, as DOS shows Death Knights' Gargath map */
 	for (k = 0; k < 3; k++)
 		keep[k] = g_a5_byte(-12288 + k);
 	g_a5_byte(-12288) = (unsigned char)ecl_peek(&g_gbs_vm, GBS_CELL_X);
