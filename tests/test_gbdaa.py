@@ -88,7 +88,7 @@ def archive9(blocks):
     return struct.pack(">H", 2 + len(head)) + bytes(head) + bytes(body)
 
 
-def picture_block(frames, h=6, w8=3, head=87):
+def picture_block(frames, h=6, w8=3, head=87, xor=True):
     stride = (w8 + 1) & ~1
     size = 5 * h * stride
     hdr = bytearray(head)
@@ -101,7 +101,7 @@ def picture_block(frames, h=6, w8=3, head=87):
         raw = bytearray(to_planes(rows, 5, stride, h))
         if first is None:
             first = bytes(raw)
-        else:
+        elif xor:
             for j, b in enumerate(first):
                 raw[j] ^= b
         body += raw + bytes([delay])
@@ -123,6 +123,18 @@ def test_picture_frames_and_xor(head):
     pal, got = gbdaa.picture(bl[7])
     assert pal == PAL
     assert got == frames
+
+
+@pytest.mark.parametrize("head,xored", [(87, True), (95, False)])
+def test_sprite_frames(head, xored):
+    """Champions' sprites XOR their frames with the first as pictures do;
+    Death Knights' (the 95-byte header) store each frame whole."""
+    rng = random.Random(head + 1)
+    frames = [(1, rand_rows(rng, 6, 24)), (1, rand_rows(rng, 6, 24))]
+    bl, _ = gbdaa.blocks(archive6([(2, picture_block(frames, head=head, xor=xored))]))
+    assert gbdaa.picture(bl[2], sprite=True)[1] == frames
+    if not xored:
+        assert gbdaa.picture(bl[2])[1] != frames      # a picture would undo it
 
 
 def test_ilbm_rule_is_not_the_dos_rule():

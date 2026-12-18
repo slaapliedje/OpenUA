@@ -21,7 +21,8 @@ Death Knights): [1..8] height, width in bytes, x, y (words); [10] frames;
 picture's own); then each frame's packed size. Frame i follows at
 header + i * (size + 1): five bitplanes, one after another, each row padded
 to an even byte count, then the frame's delay byte. A frame after the first
-is XORed with the first.
+is XORed with the first, except in Death Knights' sprites (the 95-byte
+header in SPRIT*.DAA), whose frames are stored whole.
 
 An IMAGE (the rest; 9-byte entries) has a 9-byte header: height, width in
 bytes, x, y (words), item count. Then 32 colours as above, except in the
@@ -132,8 +133,9 @@ def _planes(data, at, h, wbytes, stride, nplanes, x0=0):
     return rows
 
 
-def picture(block):
-    """A PIC/SPRIT block -> (colours, [(delay, rows of indices)])."""
+def picture(block, sprite=False):
+    """A PIC/SPRIT block -> (colours, [(delay, rows of indices)]).
+    `sprite`: the block is from SPRIT*.DAA."""
     if len(block) < 87:
         raise DaaError("a picture block of %d bytes" % len(block))
     h, w8 = struct.unpack_from(">HH", block, 1)
@@ -149,7 +151,7 @@ def picture(block):
     for i in range(n):
         at = head + i * (size + 1)
         raw = bytearray(block[at:at + size])
-        if i:
+        if i and not (sprite and head == 95):
             for j, b in enumerate(first):
                 raw[j] ^= b
         frames.append((block[at + size], _planes(raw, 0, h, w8, stride, 5)))
@@ -173,14 +175,14 @@ def image(block):
                    % (8 * w8, h, n, len(block)))
 
 
-def all_images(data):
+def all_images(data, sprite=False):
     """Every picture frame or image item of an archive, in id order:
-    [(id, colours or None, rows)]."""
+    [(id, colours or None, rows)]. `sprite`: the archive is SPRIT*.DAA."""
     bl, kind = blocks(data)
     out = []
     for bid in sorted(bl):
         if kind == 6:
-            pal, frames = picture(bl[bid])
+            pal, frames = picture(bl[bid], sprite)
             out += [(bid, pal, rows) for _, rows in frames]
         else:
             pal, items = image(bl[bid])
@@ -200,7 +202,9 @@ def main(argv):
     ap.add_argument("daa")
     ap.add_argument("-o", "--sheet", help="write every image to one PNG")
     a = ap.parse_args(argv)
-    ims = all_images(open(a.daa, "rb").read())
+    import os
+    ims = all_images(open(a.daa, "rb").read(),
+                     os.path.basename(a.daa).upper().startswith("SPRIT"))
     for bid, pal, rows in ims:
         print("block %3d  %3d x %3d  %s" % (bid, len(rows[0]), len(rows),
                                             "own colours" if pal else "no colours"))
