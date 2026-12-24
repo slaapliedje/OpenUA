@@ -1439,6 +1439,7 @@ static void gbs_camp_after(void);
 static int  gbs1_rest_roll(void);
 static char g_gbs_camp_hit;            /* the rest gbs1_rest_roll ended */
 static int  gbs_overland(void);
+static void gbs1_start_square(void);
 static int  gbs_bigpic_up(void);
 static int  gbs_bigpic_is_games(short id);
 static short gbs_overland_turn(void);
@@ -1633,6 +1634,7 @@ static void  l0bbc(void)
 				g_a5_12287 = st[14];               /* party Y      */
 				g_a5_12286 = (unsigned char)(st[16] & 7); /* facing */
 			}
+			gbs1_start_square();       /* PORT: a Gold Box save's */
 		}
 		if (g_a5_18878 <= 4 && p != NULL) {
 			p[37] = g_a5_12288; p[38] = g_a5_12287;
@@ -108207,6 +108209,8 @@ static char           g_gbs_text[GBS_TEXT_MAX];
 static short          g_gbs_textlen;
 static char           g_gbs_shown;
 static char           g_gbs_pic;                    /* a script picture is up  */
+static char           g_gbs1_start_ok;              /* a Gen1 new game's square */
+static unsigned char  g_gbs1_start[3];              /* ... x, y, facing        */
 static char           g_gbs_sprite_up;              /* ... or monsters are     */
 static unsigned char  g_gbs_pic_id;                 /* ... and its number      */
 static unsigned char  g_gbs_mon[6][2];              /* {number, count} queued  */
@@ -112885,6 +112889,10 @@ static int gbs_dax_save_load(int slot)
 	h[68] = s.y;
 	h[17] = (unsigned char)(s.facing * 2);
 	h[134] = (unsigned char)(script != 0);
+	g_gbs1_start_ok = script == 0;      /* a new game starts on its square */
+	g_gbs1_start[0] = s.x;
+	g_gbs1_start[1] = s.y;
+	g_gbs1_start[2] = (unsigned char)(s.facing * 2);
 
 	/* l143e's reload: the members' sprites, the level, dungeon play */
 	g_a5_long(-27932) = g_a5_long(-27928);
@@ -112930,6 +112938,22 @@ static int gbs_dax_save_load(int slot)
 	}
 	dbg_log_num("gbs: Champions/Death Knights save loaded, script ", (long)script);
 	return 1;
+}
+
+/* A save at script 0 (the games ship them: Death Knights' A and B,
+ * Champions' A and B) is a new game, but it starts on the save's square
+ * and facing: 7,13 in all four, facing north but for Death Knights' B
+ * (east). DOS shows "7,13 N" under the roster at Lady Maya's eulogy
+ * after loading Death Knights' A. The fresh
+ * entry (l0bbc) would put the party on the converted map's entry point,
+ * 0,0 east, so the load leaves the square here for it. */
+static void gbs1_start_square(void)
+{
+	if (!g_gbs1_start_ok)           /* kept until gbs_arrive: l0bbc */
+		return;                 /* runs twice on the way in       */
+	g_a5_12288 = g_gbs1_start[0];
+	g_a5_12287 = g_gbs1_start[1];
+	g_a5_12286 = g_gbs1_start[2];
 }
 
 /* Tell the script where the party is. */
@@ -113150,6 +113174,7 @@ static void gbs1_note_square(void)
 /* The party has just arrived in the area (the landing-cell event site). */
 static void gbs_arrive(void)
 {
+	g_gbs1_start_ok = 0;            /* the new game's square is taken */
 	if (!g_gbs_active || !g_gbs_init_pending)
 		return;
 	g_gbs_init_pending = 0;
