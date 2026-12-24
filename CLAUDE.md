@@ -302,6 +302,24 @@ What the 2026-11-16 pass found, so it is not rediscovered:
 - **`port_draw_compass` redraws only when the facing or the pixels under it
   changed** (it keeps a copy of what it drew; `-DFRUA_NOCOMPASSCACHE` opts out).
 
+## Modern hosts (ADR-0027)
+
+Linux/macOS/Windows run the SAME 68k engine in an embedded CPU core:
+`make MACHINE=vm` builds `openua.vm` (an Atari program; platform/vm/),
+`make -C host` builds `host/uavm` (native, SDL2, Musashi from
+`third_party/musashi`), and `host/uavm -C data/work/gamedata openua.vm`
+runs it. Files are GEMDOS, done by host/gemdos.c on the host folder (case
+ignored, 8.3 capitals); screen, input, clock and log are `trap #15`
+(platform/vm/vmcall.h and host/uavm.h hold the same numbered list: append,
+never renumber). Traps are caught by Musashi's trap callback before the
+CPU takes them, so there is no ROM; every exception vector lands on a stub
+that prints the registers. Traps already paid for: Musashi's SR write does
+not swap A7 (`set_sr` in uavm.c does); mintlib refuses to start without a
+`_CPU` cookie >= 20; `dsp_color_t` is 4 bytes on this ABI (the palette
+call passes the size). Headless: `SDL_VIDEODRIVER=dummy`,
+`UAVM_KEYS=6000:Return,...` (ms:SDL key name), `kill -USR1` writes the
+frame to `$UAVM_SHOT` as PPM. Sound is not carried yet.
+
 ## Module manager (ADR-0025)
 
 The manager runs ON the ST and the Amiga, in C ("desktop" in that request
