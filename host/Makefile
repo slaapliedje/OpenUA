@@ -7,11 +7,28 @@
 # Musashi (third_party/musashi, MIT) generates its opcode tables with its
 # own m68kmake; that runs here, into build/.
 
+#   make -C host WIN64=1    -> host/uavm.exe (MinGW-w64 cross build; put
+#                             SDL2.dll beside it). SDL2_MINGW names the SDL2
+#                             MinGW development folder.
+
+HOSTCC  ?= cc                 # m68kmake runs at build time, on this machine
+MUSASHI := ../third_party/musashi
+
+ifeq ($(WIN64),1)
+CC         := x86_64-w64-mingw32-gcc
+SDL2_MINGW ?= $(HOME)/dev/toolchains/sdl2-mingw/SDL2-2.32.10/x86_64-w64-mingw32
+SDL_CFLAGS := -I$(SDL2_MINGW)/include/SDL2 -Dmain=SDL_main
+SDL_LIBS   := -L$(SDL2_MINGW)/lib -lmingw32 -lSDL2main -lSDL2 -mwindows \
+              -static-libgcc
+B          := build-win64
+EXE        := uavm.exe
+else
 CC      ?= cc
 SDL_CFLAGS ?= $(shell pkg-config --cflags sdl2)
 SDL_LIBS   ?= $(shell pkg-config --libs sdl2)
-MUSASHI := ../third_party/musashi
 B       := build
+EXE     := uavm
+endif
 
 # The trap callback (uavm_trap) is how GEMDOS, BIOS, XBIOS and the VM's own
 # calls are done: before the CPU takes the exception.
@@ -24,14 +41,14 @@ CFLAGS  += -Wall -I$(MUSASHI) -I$(B) $(MUSASHI_DEFS) -include uavm_cb.h
 OBJ := $(B)/uavm.o $(B)/gemdos.o $(B)/video.o $(B)/audio.o \
        $(B)/m68kcpu.o $(B)/m68kops.o $(B)/m68kdasm.o $(B)/softfloat.o
 
-uavm: $(OBJ)
+$(EXE): $(OBJ)
 	$(CC) -o $@ $(OBJ) $(SDL_LIBS) -lm
 
 $(B):
 	mkdir -p $(B)
 
 $(B)/m68kmake: $(MUSASHI)/m68kmake.c | $(B)
-	$(CC) -O1 -o $@ $<
+	$(HOSTCC) -O1 -o $@ $<
 
 $(B)/m68kops.c $(B)/m68kops.h: $(B)/m68kmake $(MUSASHI)/m68k_in.c
 	$(B)/m68kmake $(B) $(MUSASHI)/m68k_in.c > /dev/null
@@ -49,6 +66,6 @@ $(B)/%.o: %.c uavm.h $(B)/m68kops.h
 	$(CC) $(CFLAGS) $(SDL_CFLAGS) -c -o $@ $<
 
 clean:
-	rm -rf $(B) uavm
+	rm -rf build build-win64 uavm uavm.exe
 
 .PHONY: clean

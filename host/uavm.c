@@ -24,6 +24,8 @@
 #include <unistd.h>
 #include <sys/time.h>
 
+#include <SDL.h>
+
 #include "m68k.h"
 #include "uavm.h"
 
@@ -306,6 +308,7 @@ static uint32_t s_spin_tick, s_spin_n;
 
 static unsigned long s_vmcount[32];
 
+#ifdef SIGUSR1
 static void vm_stats(void)
 {
 	int i;
@@ -316,6 +319,7 @@ static void vm_stats(void)
 		if (s_vmcount[i])
 			fprintf(stderr, "uavm: vm call %2d x %lu\n", i, s_vmcount[i]);
 }
+#endif
 
 static int32_t vm_call(void)
 {
@@ -574,6 +578,7 @@ static void low_memory(void)
 	memcpy(g_ram + ENV_ADDR, env, sizeof env);
 }
 
+#ifdef SIGUSR1
 static void on_usr1(int sig)
 {
 	(void)sig;
@@ -581,19 +586,40 @@ static void on_usr1(int sig)
 	video_shot(getenv("UAVM_SHOT") != NULL ? getenv("UAVM_SHOT") : "uavm-shot.ppm");
 	signal(SIGUSR1, on_usr1);
 }
+#endif
 
 static void usage(void)
 {
-	fprintf(stderr, "usage: uavm [-C game_folder] [-m megabytes] openua.vm\n");
+	fprintf(stderr, "usage: uavm [-C game_folder] [-m megabytes] [openua.vm]\n"
+	                "  (with neither, the folder uavm is in, and the openua.vm in it)\n");
 	exit(2);
 }
 
+#ifdef _WIN32
+#include <windows.h>
+/* A GUI program (no console window of its own when double-clicked), but
+ * started from a console it writes its messages there. */
+static void win_console(void)
+{
+	HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+
+	if ((h == NULL || h == INVALID_HANDLE_VALUE)	/* not redirected */
+	    && AttachConsole(ATTACH_PARENT_PROCESS)) {
+		(void)freopen("CONOUT$", "w", stderr);
+		(void)freopen("CONOUT$", "w", stdout);
+	}
+}
+#endif
+
 int main(int argc, char **argv)
 {
-	const char *root = ".", *prg = NULL;
+	const char *root = NULL, *prg = NULL;
 	uint32_t entry, usp;
 	int i;
 
+#ifdef _WIN32
+	win_console();
+#endif
 	for (i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-C") && i + 1 < argc)
 			root = argv[++i];
@@ -604,7 +630,23 @@ int main(int argc, char **argv)
 		else
 			prg = argv[i];
 	}
-	if (prg == NULL || g_ram_size < (4u << 20) || g_ram_size > (512u << 20))
+	if (prg == NULL || root == NULL) {
+		/* started with nothing (a double-click): the folder uavm is in is
+		 * the game folder, and openua.vm is beside it, as frua.prg is in
+		 * the game folder on the Atari */
+		char *base = SDL_GetBasePath();
+		static char vm[4096];
+
+		if (base == NULL)
+			usage();
+		if (prg == NULL) {
+			snprintf(vm, sizeof vm, "%sopenua.vm", base);
+			prg = vm;
+		}
+		if (root == NULL)
+			root = base;
+	}
+	if (g_ram_size < (4u << 20) || g_ram_size > (512u << 20))
 		usage();
 	s_log_stderr = getenv("UAVM_LOG") != NULL;
 	gettimeofday(&s_t0, NULL);
@@ -639,7 +681,9 @@ int main(int argc, char **argv)
 	set_sr(0x0000);					/* user mode */
 	setreg(M68K_REG_A7, usp);
 	setreg(M68K_REG_PC, entry);
+#ifdef SIGUSR1
 	signal(SIGUSR1, on_usr1);
+#endif
 
 	while (!g_quit) {
 		m68k_execute(200000);

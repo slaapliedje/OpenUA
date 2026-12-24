@@ -13,6 +13,14 @@
 #include <stdint.h>
 #include <stdio.h>
 
+/* Windows (MinGW-w64): what POSIX spells otherwise */
+#ifdef _WIN32
+#include <stdlib.h>
+#include <direct.h>
+#define realpath(p, r)	_fullpath((r), (p), 0)
+#define mkdir(p, m)	_mkdir(p)
+#endif
+
 /* trap #15 calls: the same list as platform/vm/vmcall.h */
 enum {
 	VM_LOG = 1, VM_PUTS, VM_DISPLAY_INIT, VM_PRESENT, VM_PALETTE,

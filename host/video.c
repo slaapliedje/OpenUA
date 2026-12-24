@@ -31,7 +31,7 @@ static uint32_t      s_last_draw;
 int video_init(void)
 {
 	const char *sc = getenv("UAVM_SCALE");
-	int scale = sc != NULL && *sc >= '1' && *sc <= '6' ? *sc - '0' : 3;
+	int scale = sc != NULL && *sc >= '1' && *sc <= '6' ? *sc - '0' : 0;
 
 	if (s_win != NULL || s_headless)
 		return 0;
@@ -40,6 +40,18 @@ int video_init(void)
 		return 1;
 	}
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
+	if (scale == 0) {
+		/* the largest whole scale (up to 4) whose window, frame and title
+		 * bar included, fits inside the screen's taskbar and docks: at 3
+		 * a 1280x800 Windows screen hid the bottom row of buttons */
+		SDL_Rect r;
+
+		scale = 3;
+		if (SDL_GetDisplayUsableBounds(0, &r) == 0)
+			for (scale = 4; scale > 1; scale--)
+				if (GW * scale + 16 <= r.w && GH * scale * 6 / 5 + 48 <= r.h)
+					break;
+	}
 	s_win = SDL_CreateWindow("OpenUA", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
 	                         GW * scale, GH * scale * 6 / 5, SDL_WINDOW_RESIZABLE);
 	if (s_win == NULL) {
@@ -206,7 +218,6 @@ static uint8_t atari_scan(SDL_Scancode sc)
 	case SDL_SCANCODE_INSERT:       return 0x52;
 	case SDL_SCANCODE_DELETE:       return 0x53;
 	case SDL_SCANCODE_F11:          return 0x61;	/* Undo */
-	case SDL_SCANCODE_F12:          return 0x62;	/* Help */
 	case SDL_SCANCODE_KP_MINUS:     return 0x4a;
 	case SDL_SCANCODE_KP_PLUS:      return 0x4e;
 	case SDL_SCANCODE_KP_DIVIDE:    return 0x65;
@@ -259,6 +270,14 @@ static void handle(const SDL_Event *e)
 	case SDL_KEYDOWN: {
 		uint8_t sc = atari_scan(e->key.keysym.scancode);
 		s_kbshift = kbshift_of((SDL_Keymod)e->key.keysym.mod);
+		/* F12: a screenshot, the host's own key (the engine never sees
+		 * it): $UAVM_SHOT, or uavm-shot.ppm in the game folder (uavm
+		 * runs in it) */
+		if (e->key.keysym.scancode == SDL_SCANCODE_F12) {
+			if (!e->key.repeat)
+				video_shot(getenv("UAVM_SHOT") != NULL ? getenv("UAVM_SHOT") : "uavm-shot.ppm");
+			break;
+		}
 		if (sc != 0 && (s_head + 1) % KB_RING != s_tail) {
 			s_ring[s_head] = (uint16_t)(s_kbshift << 8 | sc);
 			s_head = (s_head + 1) % KB_RING;

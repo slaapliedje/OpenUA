@@ -56,6 +56,8 @@ openua
 openua.vm
 host/uavm
 host/build/
+host/build-win64/
+host/uavm.exe
 .machine
 uainst.ttp
 uainst_amiga
