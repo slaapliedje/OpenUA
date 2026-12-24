@@ -318,7 +318,13 @@ not swap A7 (`set_sr` in uavm.c does); mintlib refuses to start without a
 `_CPU` cookie >= 20; `dsp_color_t` is 4 bytes on this ABI (the palette
 call passes the size). Headless: `SDL_VIDEODRIVER=dummy`,
 `UAVM_KEYS=6000:Return,...` (ms:SDL key name), `kill -USR1` writes the
-frame to `$UAVM_SHOT` as PPM. Sound is not carried yet.
+frame to `$UAVM_SHOT` as PPM, `UAVM_FTRACE=1` names every file asked for.
+Sound is the shared mixer rendered in the guest (platform/vm/sound_vm.c,
+the X11 port's design) into SDL's audio queue (host/audio.c);
+`SDL_AUDIODRIVER=dummy` plays it to nowhere in real time, `UAVM_SNDREC=f`
+keeps what was queued, `UAVM_NOSOUND=1` runs silent. HEIRS plays through
+(load, walk, events, a fight, save and load back); a fight is paced by
+the game's clock, ~10 minutes for GEO007's thieves under FRUA_CBTPLAY.
 
 ## Module manager (ADR-0025)
 
