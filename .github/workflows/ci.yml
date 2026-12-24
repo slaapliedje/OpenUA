@@ -35,3 +35,39 @@ jobs:
       # under tests/ that isn't marked `slow`.
       - name: Run pytest
         run: pytest tests -q
+
+  # The modern-host runner (ADR-0027) on each kind of host CPU: it must
+  # build and start everywhere. CI has neither the Atari toolchain (for
+  # openua.vm) nor the game data, so this only proves uavm builds, links
+  # and runs far enough to report a missing program.
+  uavm:
+    name: uavm (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: SDL2 (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
+
+      - name: SDL2 (macOS)
+        if: runner.os == 'macOS'
+        run: brew install sdl2 pkg-config
+
+      - name: Build
+        run: make -C host -j4
+
+      - name: Start
+        run: |
+          uname -m
+          file host/uavm
+          set +e
+          SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy host/uavm -C . no-such.vm
+          code=$?
+          echo "exit $code"
+          test $code -eq 1
