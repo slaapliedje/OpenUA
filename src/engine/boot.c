@@ -1439,6 +1439,7 @@ static void gbs_camp_after(void);
 static int  gbs1_rest_roll(void);
 static char g_gbs_camp_hit;            /* the rest gbs1_rest_roll ended */
 static int  gbs_overland(void);
+static int  gbs_bigpic_up(void);
 static int  gbs_bigpic_is_games(short id);
 static short gbs_overland_turn(void);
 static int  gbs_holds_edge(short ns, short ew);
@@ -8908,7 +8909,7 @@ static void jt938(void)
 	PROBE("jt938");
 	if (g_a5_27990 == 3)                    /* L0844 deep arm — deferred */
 		return;
-	if (gbs_overland())                     /* PORT: as FRUA's overland */
+	if (gbs_bigpic_up())                    /* PORT: as FRUA's overland */
 		return;
 	if (h == NULL)
 		return;
@@ -19426,7 +19427,7 @@ static void port_draw_compass(void)
 {
 	short letter;
 
-	if (gbs_overland())                      /* the map has the screen */
+	if (gbs_bigpic_up())                     /* the map has the screen */
 		return;
 	jt1193();                                /* clip = full screen */
 	/* The -27980 direction table is 8 entries (the 8 compass points,
@@ -108747,9 +108748,8 @@ static void gbs_panel(void)
 
 	if (g_a5_byte(-27990) != 4 || g_a5_28006 == 0)
 		return;
-	if (g_gbs_pic && g_gbs_pic_id >= 240)
-		return;     /* a big picture has the screen (l442e): no panel
-		             * over it, as DOS shows Death Knights' Gargath map */
+	if (gbs_bigpic_up())
+		return;
 	for (k = 0; k < 3; k++)
 		keep[k] = g_a5_byte(-12288 + k);
 	g_a5_byte(-12288) = (unsigned char)ecl_peek(&g_gbs_vm, GBS_CELL_X);
@@ -113239,6 +113239,19 @@ static int gbs_overland(void)
 	    && g_gbs_script != 0
 	    && ecl_peek(&g_gbs_vm, GBS1_CELL_DUNGEON) == 0
 	    && ecl_peek(&g_gbs_vm, GBS1_CELL_OVMENU) != 0;
+}
+
+/* Does a big picture have the screen, so that no square, clock or
+ * compass goes over it? The overland's map, or a script's own (l442e
+ * takes 240 and up as one; DOS shows Death Knights' Gargath map
+ * alone). On the overland a script's smaller picture takes the map
+ * down, and then the panel shows as DOS shows it (Lady Maya's eulogy:
+ * "7,13 N 00:00" under the roster). */
+static int gbs_bigpic_up(void)
+{
+	if (g_gbs_active && g_gbs_pic)
+		return g_gbs_pic_id >= 240;
+	return gbs_overland();
 }
 
 /* The overland's big picture, by FRUA's number. */
