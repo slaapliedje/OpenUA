@@ -9,7 +9,7 @@
 
 #define PBASE  32               /* gbdaaart.PIC_BASE    */
 #define SBASE 176               /* gbdaaart.SPRITE_BASE */
-#define MAXW 1024               /* the widest row read  */
+#define MAXW 2048               /* the widest row read: Death Knights' 45 floor tiles are 1080 */
 
 typedef struct { unsigned char *out; long max, n; } wbuf;
 
@@ -409,4 +409,199 @@ long gbdaa_bigpicture(const unsigned char *block, long len,
 	p.sx = p.sy = 0;
 	p.clear = 0;
 	return tile(&p, out, max);
+}
+
+/* --- fights ------------------------------------------------------------- */
+
+#define CBASE  144              /* gbdaaart.COMBAT_BASE: the EGA half */
+#define OBASE  160              /* gbdaaart.OWN_BASE: the own sixteen */
+#define TILE    24
+#define CLEAR  255              /* gbdaxart.ICON_CLEAR */
+
+static const unsigned char k_ega[16][3] = {
+	{ 0, 0, 0 }, { 0, 0, 170 }, { 0, 170, 0 }, { 0, 170, 170 },
+	{ 170, 0, 0 }, { 170, 0, 170 }, { 170, 85, 0 }, { 170, 170, 170 },
+	{ 85, 85, 85 }, { 85, 85, 255 }, { 85, 255, 85 }, { 85, 255, 255 },
+	{ 255, 85, 85 }, { 255, 85, 255 }, { 255, 255, 85 }, { 255, 255, 255 }
+};
+
+static void rgb(const unsigned char *cols, int k, unsigned char c[3])
+{
+	unsigned v = be16(cols + 2 * k);
+
+	c[0] = (unsigned char)((v >> 8 & 15) * 17);
+	c[1] = (unsigned char)((v >> 4 & 15) * 17);
+	c[2] = (unsigned char)((v & 15) * 17);
+}
+
+/* gbdaaart.near_ega: the EGA colour a step or less off on every gun */
+static int near_ega(const unsigned char c[3])
+{
+	int e, g;
+
+	for (e = 0; e < 16; e++) {
+		for (g = 0; g < 3; g++) {
+			int d = (int)c[g] - (int)k_ega[e][g];
+
+			if (d < -17 || d > 17)
+				break;
+		}
+		if (g == 3)
+			return e;
+	}
+	return -1;
+}
+
+int gbdaa_combat_slots(const unsigned char *cols, unsigned char slot[32])
+{
+	unsigned char own[16][3], c[3];
+	char          set[16];
+	int           i;
+
+	memset(set, 0, sizeof set);
+	for (i = 0; i < 32; i++) {
+		int e;
+
+		rgb(cols, i, c);
+		e = near_ega(c);
+		if (e >= 0) {
+			slot[i] = (unsigned char)(CBASE + e);
+			continue;
+		}
+		if (set[i & 15] && memcmp(own[i & 15], c, 3) != 0)
+			return GBDAA_EFORMAT;
+		set[i & 15] = 1;
+		memcpy(own[i & 15], c, 3);
+		slot[i] = (unsigned char)(OBASE + (i & 15));
+	}
+	return 0;
+}
+
+/* gbdaa.image over a five-plane block with colours: the items' count,
+ * else 0 */
+static long image5(const unsigned char *block, long len, long *h, long *w8,
+                   long *stride)
+{
+	long n, rest;
+
+	if (len < 9 + 64)
+		return 0;
+	*h = be16(block);
+	*w8 = be16(block + 2);
+	n = block[8] ? block[8] : 1;
+	*stride = (n * *w8 + 1) & ~1L;
+	rest = len - 9 - 64 - 5 * *h * *stride;
+	if ((rest != 0 && rest != 2) || !*h || !*w8 || 8 * n * *w8 > MAXW)
+		return 0;
+	return n;
+}
+
+static unsigned long be32(const unsigned char *p)
+{
+	return (unsigned long)p[0] << 24 | (unsigned long)p[1] << 16
+	     | (unsigned long)p[2] << 8 | p[3];
+}
+
+long gbdaa_combat(const unsigned char *block, long len,
+                  const unsigned char *tmpl, long tlen,
+                  const signed char *order, unsigned norder,
+                  unsigned char *out, long max)
+{
+	static unsigned char row[MAXW];
+	unsigned long off[256];
+	unsigned char slot[32], c[3];
+	unsigned      cnt, k, start, ncol, used;
+	long          n, h, w8, stride, pal, y, x;
+	int           i;
+
+	n = image5(block, len, &h, &w8, &stride);
+	if (!n || h != TILE || w8 != TILE / 8
+	 || gbdaa_combat_slots(block + 9, slot) != 0)
+		return GBDAA_EFORMAT;
+	used = order ? norder : (unsigned)n;
+	for (k = 0; order && k < norder; k++)
+		if (order[k] >= n)
+			return GBDAA_EFORMAT;
+	if (tlen < 16 || memcmp(tmpl, "GLIB", 4) != 0)
+		return GBDAA_EFORMAT;
+	cnt = (unsigned)tmpl[8] << 8 | tmpl[9];
+	if (cnt < used + 1 || cnt > 255 || 16 + 4L * (long)(cnt + 1) > tlen)
+		return GBDAA_EFORMAT;
+	for (k = 0; k <= cnt; k++) {
+		off[k] = be32(tmpl + 16 + 4 * k);
+		if (off[k] > (unsigned long)tlen || (k && off[k] < off[k - 1]))
+			return GBDAA_EFORMAT;
+	}
+	if (max < tlen)
+		return GBDAA_EROOM;
+	pal = (long)off[0];
+	if (off[1] < off[0] + 8)
+		return GBDAA_EFORMAT;
+	start = (unsigned)tmpl[pal + 2] << 8 | tmpl[pal + 3];
+	ncol = (unsigned)tmpl[pal + 4] << 8 | tmpl[pal + 5];
+	if ((tmpl[pal + 7] & 15) != 8 || start > CBASE || start + ncol < OBASE + 16
+	 || off[0] + 8 + 3UL * ncol > off[1])
+		return GBDAA_EFORMAT;
+	for (k = 0; k < used; k++) {
+		unsigned long e = off[k + 1];
+
+		if (order && order[k] < 0)
+			continue;
+		if (off[k + 2] < e + 8 + TILE * TILE
+		 || ((unsigned)tmpl[e] << 8 | tmpl[e + 1]) != TILE
+		 || tmpl[e + 6] != TILE / 8 || (tmpl[e + 7] & 15) != 0)
+			return GBDAA_EFORMAT;
+	}
+	memcpy(out, tmpl, (size_t)tlen);
+	for (i = 0; i < 16; i++)
+		memcpy(out + pal + 8 + 3 * (CBASE + i - start), k_ega[i], 3);
+	for (i = 0; i < 32; i++)
+		if (slot[i] >= OBASE) {
+			rgb(block + 9, i, c);
+			memcpy(out + pal + 8 + 3 * (slot[i] - start), c, 3);
+		}
+	for (k = 0; k < used; k++) {
+		long j = order ? order[k] : (long)k;
+		unsigned char *t = out + off[k + 1] + 8;
+
+		if (j < 0)
+			continue;
+		for (y = 0; y < TILE; y++) {
+			plrow(block + 73, h, stride, 5, y, j * w8, TILE, row);
+			for (x = 0; x < TILE; x++)
+				t[y * TILE + x] = slot[row[x]];
+		}
+	}
+	return tlen;
+}
+
+long gbdaa_icon(const unsigned char *block, long len,
+                unsigned char *out, long max)
+{
+	static unsigned char row[MAXW];
+	unsigned char slot[32], c[3];
+	long          n, h, w8, stride, y, x, size;
+	unsigned      clear;
+
+	n = image5(block, len, &h, &w8, &stride);
+	if (n != 1 || gbdaa_combat_slots(block + 9, slot) != 0)
+		return GBDAA_EFORMAT;
+	rgb(block + 9, 1, c);
+	clear = near_ega(c) == 1 ? 0 : 16;      /* gbdaaart.icon_clear */
+	size = 8 + h * w8 * 8;
+	if (out == NULL)
+		return size;
+	if (max < size)
+		return GBDAA_EROOM;
+	out[0] = (unsigned char)(h >> 8);
+	out[1] = (unsigned char)h;
+	memset(out + 2, 0, 4);
+	out[6] = (unsigned char)w8;
+	out[7] = 0xc5;
+	for (y = 0; y < h; y++) {
+		plrow(block + 73, h, stride, 5, y, 0, 8 * w8, row);
+		for (x = 0; x < 8 * w8; x++)
+			out[8 + y * 8 * w8 + x] = row[x] == clear ? CLEAR : slot[row[x]];
+	}
+	return size;
 }

@@ -139,3 +139,123 @@ def test_every_real_picture(cbin, tmp_path):
                 assert c_conv(cbin, tmp_path, kind, b) == py_conv(kind, b), (f, bid)
                 seen += 1
     assert seen
+
+
+# --- fights: floors and icons ------------------------------------------------
+
+from test_gbdaaart import COK_PAL, DKK_PAL, OWN, image_block      # noqa: E402
+from test_gbdaxart import template as frua_set                    # noqa: E402
+import gbdaxart                                                    # noqa: E402
+
+ORDERS = {"none": None, "cokwild": gbdaxart.COK_WILD, "cokrand": gbdaxart.COK_RAND,
+          "dkkwild": gbdaaart.DKK_WILD}
+
+
+def c_combat(cbin, tmp_path, block, tmpl, order):
+    f, t, o = tmp_path / "b.bin", tmp_path / "t.ctl", tmp_path / "o.ctl"
+    f.write_bytes(block)
+    t.write_bytes(tmpl)
+    r = subprocess.run([cbin, "combat", str(f), str(t), str(o), order], check=True,
+                       capture_output=True, text=True).stdout.strip()
+    return None if r.startswith("ERR") else o.read_bytes()
+
+
+def py_combat(block, tmpl, order):
+    try:
+        return gbdaaart.combat_set(block, tmpl, ORDERS[order])
+    except (gbdaa.DaaError, gbdaaart.DaaArtError):
+        return None
+
+
+@pytest.mark.parametrize("pal", [COK_PAL, DKK_PAL])
+@pytest.mark.parametrize("n,extra,order", [(25, 1, "none"), (35, 6, "cokwild"),
+                                           (6, 40, "cokrand"), (45, 2, "dkkwild"),
+                                           (3, 0, "none"), (45, 0, "none"),
+                                           (5, 0, "cokwild")])
+def test_floors(cbin, tmp_path, pal, n, extra, order):
+    rng = random.Random(n * 7 + extra)
+    block = image_block(pal, [rand_rows(rng, 24, 24) for _ in range(n)], 24, 3)
+    t = frua_set(rng, n, extra)
+    want = py_combat(block, t, order)
+    assert c_combat(cbin, tmp_path, block, t, order) == want
+    if (n, extra) != (45, 0) and (order, n) != ("cokwild", 5):
+        assert want is not None
+
+
+def test_floor_refusals_agree(cbin, tmp_path):
+    rng = random.Random(5)
+    block = image_block(DKK_PAL, [rand_rows(rng, 24, 24) for _ in range(3)], 24, 3)
+    t = bytearray(frua_set(rng, 3, 0))
+    p = struct.unpack_from(">I", t, 16)[0]
+    struct.pack_into(">H", t, p + 4, 175 - 32)              # palette 32..174
+    assert c_combat(cbin, tmp_path, block, bytes(t), "none") is None
+    assert py_combat(block, bytes(t), "none") is None
+    clash = image_block(OWN + OWN[1:] + OWN[:1],
+                        [rand_rows(rng, 24, 24) for _ in range(3)], 24, 3)
+    t = frua_set(rng, 3, 0)
+    assert c_combat(cbin, tmp_path, clash, t, "none") is None
+    assert py_combat(clash, t, "none") is None
+
+
+def py_icon(block):
+    try:
+        return gbdaaart.icon_entry(block)
+    except (gbdaa.DaaError, gbdaaart.DaaArtError):
+        return None
+
+
+@pytest.mark.parametrize("pal", [COK_PAL, DKK_PAL])
+@pytest.mark.parametrize("h,w8", [(24, 3), (24, 6), (48, 3), (48, 6), (25, 3), (24, 5)])
+def test_icons(cbin, tmp_path, pal, h, w8):
+    rng = random.Random(h * w8)
+    block = image_block(pal, [rand_rows(rng, h, 8 * w8)], h, w8)
+    want = py_icon(block)
+    assert want is not None
+    assert c_conv(cbin, tmp_path, "icon", block) == want
+
+
+def test_not_icons(cbin, tmp_path):
+    rng = random.Random(1)
+    two = image_block(COK_PAL, [rand_rows(rng, 24, 24)] * 2, 24, 3)
+    four = struct.pack(">HHHHB", 24, 3, 0, 0, 1) + to_planes(rand_rows(rng, 24, 24), 4, 4, 24)
+    for b in (two, four, b"\x00" * 5):
+        assert c_conv(cbin, tmp_path, "icon", b) is None and py_icon(b) is None
+
+
+FRUA_WILD = os.path.join(ROOT, "data", "work", "gamedata", "WILDCOM.CTL")
+
+
+def frua_wild_set1():
+    d = open(FRUA_WILD, "rb").read()
+    t0 = struct.unpack_from(">I", d, 16)[0]
+    ids = struct.unpack_from(">H", d, t0)[0]
+    ix = [struct.unpack_from(">HH", d, t0 + 2 + 4 * i)[1] for i in range(ids)
+          if struct.unpack_from(">HH", d, t0 + 2 + 4 * i)[0] == 1][0]
+    a, b = struct.unpack_from(">II", d, 16 + 4 * ix)
+    return d[a:b]
+
+
+@pytest.mark.skipif(not REAL, reason="GBDAA_DIR not set (game data is not committed)")
+def test_every_real_icon_and_floor(cbin, tmp_path):
+    icons = floors = 0
+    tmpl = frua_wild_set1() if os.path.exists(FRUA_WILD) else None
+    for d in REAL:
+        dkk = any(os.path.basename(f).upper() == "BACK1.DAA" for f in glob.glob(os.path.join(d, "*")))
+        for f in sorted(glob.glob(os.path.join(d, "*"))):
+            base = os.path.basename(f).upper()
+            if not base.endswith(".DAA"):
+                continue
+            data = open(f, "rb").read()
+            if base.startswith("CPIC"):
+                for bid, b in sorted(gbdaa.blocks(data)[0].items()):
+                    want = py_icon(b)
+                    assert want is not None and c_conv(cbin, tmp_path, "icon", b) == want, (f, bid)
+                    icons += 1
+            elif tmpl is not None and base[:7] in ("DUNGCOM", "WILDCOM", "RANDCOM"):
+                b = gbdaa.blocks(data)[0][1]
+                order = {"DUNGCOM": "none", "RANDCOM": "cokrand",
+                         "WILDCOM": "dkkwild" if dkk else "cokwild"}[base[:7]]
+                want = py_combat(b, tmpl, order)
+                assert want is not None and c_combat(cbin, tmp_path, b, tmpl, order) == want, f
+                floors += 1
+    assert icons and (floors or tmpl is None)

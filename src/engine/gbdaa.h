@@ -55,4 +55,33 @@ long gbdaa_picture(const unsigned char *block, long len, int sprite,
 long gbdaa_bigpicture(const unsigned char *block, long len,
                       unsigned char *out, long max);
 
+/* FIGHTS (gbdaaart.py's docstring): a game's combat archives share one
+ * 32-colour palette, its EGA half drawn at CLUT 144..159 and its own
+ * sixteen at 160..175 (index % 16). `cols` the 32 Amiga RGB4 words of an
+ * image block (at block + 9): each colour's CLUT entry into `slot`, 0, or
+ * GBDAA_EFORMAT when two own colours fall on one entry
+ * (gbdaaart.combat_slots). */
+int gbdaa_combat_slots(const unsigned char *cols, unsigned char slot[32]);
+
+/* Death Knights' wilderness floor: its first 38 tiles, as many as DOS's
+ * WILDCOM has (gbdaaart.DKK_WILD). */
+#define GBDAA_DKK_WILD_N 38
+
+/* A DUNGCOM/WILDCOM/RANDCOM image block of 24 x 24 tiles over FRUA's set
+ * `tmpl` (its palette entry first, reaching 144..175, then raw tiles), as
+ * gbdaaart.combat_set: FRUA's tile k takes the block's tile order[k] (-1
+ * keeps FRUA's), or tile k for every tile the block has when `order` is
+ * NULL. Written to `out` (at least `tlen`): `tlen`, or a GBDAA_E code. */
+long gbdaa_combat(const unsigned char *block, long len,
+                  const unsigned char *tmpl, long tlen,
+                  const signed char *order, unsigned norder,
+                  unsigned char *out, long max);
+
+/* A CPIC image block as a raw type-5 frame (gbdaaart.icon_entry): pixels
+ * at their combat slots, 255 where the icon is see-through (colour 0 when
+ * the palette's colour 1 is EGA blue, Champions; else 16). `out` NULL with
+ * max 0 only measures. Its size, or a GBDAA_E code. */
+long gbdaa_icon(const unsigned char *block, long len,
+                unsigned char *out, long max);
+
 #endif
