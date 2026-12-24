@@ -2263,3 +2263,64 @@ titled "The Dark Queen of Krynn". So a copy of the game's install folder,
 renamed `<NAME>.DSN`, is a design as it is (checked in Hatari through the
 design picker, the hall, Palanthas and its bar; the only files written were
 the two converted picture libraries at its top level and the hall's .CCH).
+
+## ADR-0027 — Modern hosts run the 68k engine in an embedded CPU core
+
+**Status:** Proposed (2026-12-24).
+
+**Context.** The engine now plays what FRUA never could (ADR-0023, ADR-0026:
+the Krynn games from their own files, rulesets, the Amiga art), and players
+on Linux, macOS and Windows, and on DOS and the Mac it came from, would
+benefit too. Modern hosts mean x86, x86_64 and ARM64 (Apple Silicon), later
+perhaps RISC-V. But the engine is lifted 68k code: it assumes big-endian
+data, a 32-bit `long` and 32-bit pointers in the A5 world (`g_a5_word`,
+`g_a5_long` and `g_a5_ptr` are casts into one byte buffer, which other code
+also reads a byte at a time), with about 2,900 such casts in `boot.c` alone.
+A native little-endian or 64-bit build means auditing all 114,000 lines, and
+a miss shows up as a wrong number deep in play rather than a compile error.
+
+**Decision.** A host program runs the same 68020 engine the Atari machines
+run, inside an embedded 68k CPU core, and does natively only what the
+platform layer does:
+
+- **The core:** Musashi (MIT; portable C), so one host builds for every
+  CPU and OS a C compiler and SDL2 reach.
+- **The guest:** a new `MACHINE=vm` build with the existing m68k-atari-mint
+  toolchain and `-m68020-60`: the engine and `compat/` as they are (its file
+  I/O is GEMDOS calls), plus `platform/vm/`, where display, input, sound,
+  timer and cursor each make one `trap #15` call into the host. The display
+  is chunky 8-bit (as the Falcon's VIDEL backend and Amiga RTG), so no
+  planar code runs.
+- **The host:** loads the GEMDOS `.PRG` (TEXT/DATA/BSS and its relocation
+  table), handles the dozen GEMDOS calls the engine and mintlib make
+  (Fopen, Fread, Fwrite, Fseek, Fclose, Fcreate, Fdelete, Fsfirst/Fsnext,
+  Dcreate, Malloc/Mfree, Pterm, ...) over the host file system as Hatari's
+  GEMDOS hard-disk emulation does, and answers the `trap #15` services with
+  SDL2: a window showing the chunky frame through the palette, keyboard and
+  mouse events as the engine's input queue expects, an audio stream fed
+  by the engine's mixer, and the 60 Hz tick. No TOS ROM, no hardware
+  registers, no emulated chip set.
+- **One binary for every host:** the guest `.PRG` is identical on all of
+  them, so a fix in the engine is a fix everywhere, and the existing
+  determinism harness (`-DFRUA_RNGSEED`) can hold a host's frames to a
+  Falcon's.
+
+**Alternatives rejected.**
+- *Native recompile now* (above): months, and risky. It stays the long-term
+  route, a piece at a time: `ecl.c`, `gbdaa.c`, `gbdaxart.c` and the ruleset
+  loaders already build and pass their tests on the host.
+- *Ship Hatari or an Amiga emulator with the game:* a whole machine to
+  configure, a ROM to supply (EmuTOS would do), and an Atari desktop between
+  the player and the game.
+- *Run the AMIX/ASV binary with System V calls emulated:* its display is
+  X11, which Windows and macOS lack.
+
+**Not decided here.** The Mac 68k build (the shim already speaks the
+Toolbox, so a backend there mostly hands calls back to it; Retro68) and a
+native DOS build (DJGPP needs the same little-endian audit as a native
+modern build; DOSBox players are served by the modern one) get their own
+ADRs. Players still supply their own FRUA and Gold Box data.
+
+**First milestone.** The host boots the guest to FRUA's main menu on Linux,
+drawn and answering keys; then HEIRS plays; then sound; then the macOS
+(ARM64) and Windows builds.
