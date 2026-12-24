@@ -53,6 +53,9 @@ dist/
 .claude/worktrees/
 frua
 openua
+openua.vm
+host/uavm
+host/build/
 .machine
 uainst.ttp
 uainst_amiga
