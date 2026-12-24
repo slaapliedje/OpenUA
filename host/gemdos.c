@@ -77,7 +77,19 @@ static int find_ci(const char *dir, const char *name, char *out, size_t n)
 
 /* A guest path to a host path. Returns 0, or EPTHNF if a folder on the way
  * is missing; the last component need not exist. */
+static int host_path_(const char *gp, char *out, size_t n);
+
+/* UAVM_FTRACE=1: every name the guest asks for, and where it went. */
 static int host_path(const char *gp, char *out, size_t n)
+{
+	int r = host_path_(gp, out, n);
+
+	if (getenv("UAVM_FTRACE") != NULL)
+		fprintf(stderr, "uavm: path \"%s\" -> %s\n", gp, r ? "(no folder)" : out);
+	return r;
+}
+
+static int host_path_(const char *gp, char *out, size_t n)
 {
 	char full[512], *comp[64], *tok, *save;
 	int nc = 0, i;
@@ -538,6 +550,8 @@ int32_t gemdos_call(uint32_t sp)
 	}
 	case 0x41:					/* Fdelete */
 		guest_str(rd32(sp + 2), g, sizeof g);
+		if (getenv("UAVM_FTRACE") != NULL)
+			fprintf(stderr, "uavm: Fdelete\n");
 		if ((r = host_path(g, p, sizeof p)) != 0) return r;
 		return unlink(p) == 0 ? 0 : errno_to_gemdos(errno, 0);
 	case 0x42: {					/* Fseek */
