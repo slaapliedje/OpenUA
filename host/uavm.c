@@ -369,10 +369,16 @@ static int32_t vm_call(void)
 	}
 	case VM_MS:
 		return (int32_t)host_ms();
-	case VM_KB_POLL:
+	case VM_KB_POLL: {
+		long k;
+
 		input_pump();
 		s_spin_n = 0;
-		return input_kb_poll();
+		k = input_kb_poll();
+		if (k >= 0 && s_log_stderr)
+			fprintf(stderr, "uavm: key %02lx at %u ms\n", k & 0xff, (unsigned)host_ms());
+		return k;
+	}
 	case VM_KB_AVAIL:
 		input_pump();
 		return input_kb_avail();
@@ -401,6 +407,13 @@ static int32_t vm_call(void)
 	}
 	case VM_MEM_FREE:
 		return (int32_t)mem_largest_free();
+	case VM_AUDIO_OPEN:
+		return audio_open((int)a, (int)b);
+	case VM_AUDIO_WRITE:
+		audio_write(a, b);
+		return 0;
+	case VM_AUDIO_QUEUED:
+		return audio_queued();
 	default:
 		fprintf(stderr, "uavm: unknown VM call %u\n", fn);
 		return -1;

@@ -21,7 +21,7 @@ MUSASHI_DEFS := -DM68K_TRAP_HAS_CALLBACK=M68K_OPT_SPECIFY_HANDLER \
 
 CFLAGS  ?= -O2 -g
 CFLAGS  += -Wall -I$(MUSASHI) -I$(B) $(MUSASHI_DEFS) -include uavm_cb.h
-OBJ := $(B)/uavm.o $(B)/gemdos.o $(B)/video.o \
+OBJ := $(B)/uavm.o $(B)/gemdos.o $(B)/video.o $(B)/audio.o \
        $(B)/m68kcpu.o $(B)/m68kops.o $(B)/m68kdasm.o $(B)/softfloat.o
 
 uavm: $(OBJ)

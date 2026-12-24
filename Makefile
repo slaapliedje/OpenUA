@@ -87,6 +87,7 @@ PLATFORM_SRC := platform/planar.c platform/mulprof.c \
                 platform/vm/display_vm.c \
                 platform/vm/input_vm.c \
                 platform/vm/sound_vm.c \
+                platform/sound_mix.c \
                 platform/vm/sys_vm.c \
                 platform/vm/dbglog_vm.c \
                 platform/amiga/vdi_stub.c

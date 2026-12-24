@@ -33,7 +33,10 @@ enum {
 	VM_MS,			/* () -> milliseconds since start                   */
 	VM_INPUT_INIT,		/* (w, h)                                           */
 	VM_DISPLAY_SHUTDOWN,	/* ()                                               */
-	VM_MEM_FREE		/* () -> largest free block in bytes                */
+	VM_MEM_FREE,		/* () -> largest free block in bytes                */
+	VM_AUDIO_OPEN,		/* (rate, channels) -> the rate opened, 0 no sound  */
+	VM_AUDIO_WRITE,		/* (s8 frames, bytes)              queue them       */
+	VM_AUDIO_QUEUED		/* () -> bytes queued and not yet played            */
 };
 
 static inline long vmcall(long fn, long a, long b, long c, long d)

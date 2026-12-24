@@ -18,8 +18,15 @@ enum {
 	VM_LOG = 1, VM_PUTS, VM_DISPLAY_INIT, VM_PRESENT, VM_PALETTE,
 	VM_TICKS, VM_KB_POLL, VM_KB_AVAIL, VM_KB_SHIFT, VM_MOUSE_POS,
 	VM_MOUSE_BTN, VM_MOUSE_TAKE, VM_DATETIME, VM_ALERT, VM_MS,
-	VM_INPUT_INIT, VM_DISPLAY_SHUTDOWN, VM_MEM_FREE
+	VM_INPUT_INIT, VM_DISPLAY_SHUTDOWN, VM_MEM_FREE,
+	VM_AUDIO_OPEN, VM_AUDIO_WRITE, VM_AUDIO_QUEUED
 };
+
+/* audio.c */
+long audio_open(int rate, int channels);
+void audio_write(uint32_t guest, uint32_t bytes);
+long audio_queued(void);
+void audio_close(void);
 
 /* guest memory */
 extern uint8_t  *g_ram;
