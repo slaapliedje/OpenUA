@@ -325,6 +325,12 @@ the X11 port's design) into SDL's audio queue (host/audio.c);
 keeps what was queued, `UAVM_NOSOUND=1` runs silent. HEIRS plays through
 (load, walk, events, a fight, save and load back); a fight is paced by
 the game's clock, ~10 minutes for GEO007's thieves under FRUA_CBTPLAY.
+Windows: `make -C host WIN64=1` (MinGW-w64, SDL2 MinGW dev folder in
+`SDL2_MINGW`) makes a GUI uavm.exe; with no arguments uavm plays the folder
+it is in with the openua.vm beside it, so uavm.exe + SDL2.dll + openua.vm
+go in the game folder. Test it in the shared Windows VM (`winvm`; it has
+no sound device). CI builds and starts uavm on Linux x86-64/ARM64 and
+macOS ARM64; it has never PLAYED on a Mac. F12 is the screenshot key.
 
 ## Module manager (ADR-0025)
 
