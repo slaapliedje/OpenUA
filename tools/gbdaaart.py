@@ -40,9 +40,31 @@ Death Knights (whose sprites carry 32 colours of their own; the header is
 the 95-byte one). Amiga sprite frames are whole 88 x 88 pictures, placed at
 the block's x and y.
 
-    python3 tools/gbdaaart.py DOS_GAME_DIR AMIGA_DATA_DIR OUT_DIR
+A FIGHT is drawn in its floor set's palette (CLUT 32..255; FRUA never
+installs the icon library's), and every combat archive of one game shares
+one 32-colour palette: the icons (CPIC), the floors (DUNGCOM, WILDCOM,
+RANDCOM) and the combat sprites. Half of it is the EGA set, a step off in
+places (Champions' brights are 44e where EGA has 55f), and goes to the EGA
+colours the DOS floors already hold at CLUT 144..159; the other half is
+the game's own sixteen (Champions' 16..31, Death Knights' 0..15), at
+CLUT 160..175 by index (OWN_BASE + index % 16), which FRUA's monster
+icons would use but a Gold Box fight draws none of (combat_slots).
 
-DOS_GAME_DIR is the DOS game's folder (its PIC/BIGPIC/SPRIT .DAX list the
+    DUNG1125.CTL  the dungeon floor, as gbdaxart.dungeon_set makes set 124
+    WILD1125.CTL  the wilderness floor (Champions' RANDCOM at 34..39 in
+                  both), as set 124, over FRUA's wilderness set 1. Another
+                  number because the engine uses a set it finds as it is.
+    CPIC.CTL      the monster icons (Champions: CPIC<n>.DAX -> CPI<C+n-1>,
+                  per area file, as its areas reuse the ids): the DOS
+                  archive's ids, each the Amiga block of the same id in the
+                  same file when it has one, DOS's otherwise, raw type-5
+                  frames (255 see-through: Champions' colour 0, Death
+                  Knights' 16), ending in TRAILER when any is the Amiga's.
+
+    python3 tools/gbdaaart.py DOS_GAME_DIR AMIGA_DATA_DIR OUT_DIR [--floor WILDSET1.CTL]
+
+WILDSET1.CTL is FRUA's wilderness set 1 (gbdaxart.py's template); without
+it no floor is written. DOS_GAME_DIR is the DOS game's folder (its PIC/BIGPIC/SPRIT .DAX list the
 ids and supply any picture the Amiga lacks); OUT_DIR is the design folder,
 normally the same. The game data is the user's own; nothing here ships any.
 """
@@ -178,6 +200,188 @@ def build(dos_dir, amiga_dir, kind, paths, shift=0):
     return library(out, shift) + (TRAILER if na else b""), na, nd
 
 
+COMBAT_BASE = gbdaxart.COMBAT_BASE     # the EGA half: 144..159
+OWN_BASE = 160                          # the game's own sixteen: 160..175
+AMIGA_COMBAT_SET = 125                  # boot.c GBS1_COMBAT_SET_AMIGA
+TILE = gbdaxart.TILE
+
+
+def near_ega(c):
+    """The EGA colour within a step of `c` on every gun, or None."""
+    for e, q in enumerate(gbdaa.EGA):
+        if all(abs(a - b) <= 17 for a, b in zip(c, q)):
+            return e
+    return None
+
+
+def combat_slots(cols):
+    """A combat palette's 32 colours -> their CLUT entries (the docstring)."""
+    slots, own = [], {}
+    for i, c in enumerate(cols):
+        e = near_ega(c)
+        if e is not None:
+            slots.append(COMBAT_BASE + e)
+            continue
+        s = OWN_BASE + (i & 15)
+        if own.setdefault(s, c) != c:
+            raise DaaArtError("two of the game's own colours share entry %d" % s)
+        slots.append(s)
+    return slots
+
+
+def combat_set(block, template, order=None):
+    """An Amiga DUNGCOM/WILDCOM/RANDCOM block over FRUA's set (gbdaxart
+    combat_set's rules), in the block's own colours: the EGA ones at
+    144..159, the game's own at 160..175."""
+    cols, items = gbdaa.image(block)
+    h, w8 = struct.unpack_from(">HH", block, 0)
+    if cols is None or h != TILE or w8 != TILE // 8:
+        raise DaaArtError("not a block of 24 x 24 tiles")
+    n = len(items)
+    slots = combat_slots(cols)
+    if order is None:
+        order = range(n)
+    elif any(j is not None and not 0 <= j < n for j in order):
+        raise DaaArtError("the order names a tile the block lacks")
+    t = art_convert.parse(template)
+    if t["magic"] != art_convert.GLIB or t["count"] < len(order) + 1:
+        raise DaaArtError("the template has too few tiles")
+    out = bytearray(template)
+    pal = t["offsets"][0]
+    start, cnt = struct.unpack_from(">HH", template, pal + 2)
+    if (template[pal + 7] & 15 != 8 or start > COMBAT_BASE
+            or start + cnt < OWN_BASE + 16):
+        raise DaaArtError("the template's entry 0 is not its palette")
+    for i, c in enumerate(gbdaa.EGA):
+        q = pal + 8 + 3 * (COMBAT_BASE + i - start)
+        out[q:q + 3] = bytes(c)
+    for i, c in enumerate(cols):
+        if slots[i] >= OWN_BASE:
+            q = pal + 8 + 3 * (slots[i] - start)
+            out[q:q + 3] = bytes(c)
+    for k, j in enumerate(order):
+        if j is None:
+            continue
+        e = t["offsets"][k + 1]
+        if (t["offsets"][k + 2] - e < 8 + TILE * TILE
+                or struct.unpack_from(">H", template, e)[0] != TILE
+                or template[e + 6] != TILE // 8 or template[e + 7] & 15 != 0):
+            raise DaaArtError("template tile %d is not a raw 24 x 24 tile" % k)
+        out[e + 8:e + 8 + TILE * TILE] = bytes(slots[v] for r in items[j] for v in r)
+    return bytes(out)
+
+
+# Death Knights' wilderness: the first 38 tiles, as many as DOS's WILDCOM
+# holds (the Amiga's has 45); FRUA's 38 and 39 stay, its table and chair.
+DKK_WILD = tuple(range(38))
+
+
+def wild_set(wild, template, rand=None):
+    """The wilderness floor: Champions' WILDCOM (gbdaxart.COK_WILD) then
+    its RANDCOM; Death Knights' first 38 tiles (DKK_WILD)."""
+    if rand is None:
+        return combat_set(wild, template, DKK_WILD)
+    return combat_set(rand, combat_set(wild, template, gbdaxart.COK_WILD),
+                      gbdaxart.COK_RAND)
+
+
+def dungeon_set(dung, template, rand=None):
+    """The dungeon floor (gbdaxart.dungeon_set): DUNGCOM's tiles, then
+    Champions' RANDCOM at 34..39, or Death Knights' table and chair."""
+    out = combat_set(dung, template)
+    return (combat_set(rand, out, gbdaxart.COK_RAND) if rand is not None
+            else gbdaxart.dkk_furniture(out))
+
+
+def icon_clear(cols):
+    """The see-through colour of a game's icons: 0 where colour 1 is EGA
+    blue (Champions: its EGA half first), else 16 (Death Knights)."""
+    return 0 if near_ega(cols[1]) == 1 else 16
+
+
+def icon_entry(block):
+    """An Amiga CPIC block as a raw type-5 frame (gbdaxart.icon_entry's)."""
+    cols, items = gbdaa.image(block)
+    if cols is None or len(items) != 1:
+        raise DaaArtError("not an icon block")
+    h, w8 = struct.unpack_from(">HH", block, 0)
+    slots, clear = combat_slots(cols), icon_clear(cols)
+    px = bytes(gbdaxart.ICON_CLEAR if v == clear else slots[v]
+               for r in items[0] for v in r)
+    return struct.pack(">Hhh", h, 0, 0) + bytes([w8, 0xc5]) + px
+
+
+def icon_library(dos, ami):
+    """[(id, DOS block)] and {id: Amiga block} -> the icon library: the DOS
+    ids in that order, each the Amiga's when it has it (gbdaxart
+    icon_library's shape), and TRAILER past it when any is."""
+    ents, ids, na = [], [], 0
+    for i, b in dos:
+        ent = None
+        if i in ami:
+            try:
+                ent = icon_entry(ami[i])
+                na += 1
+            except (gbdaa.DaaError, DaaArtError):
+                ent = None
+        if ent is None:
+            try:
+                ent = gbdaxart.icon_entry(b)
+            except gbdaxart.DaxArtError:
+                continue
+        ents.append(ent)
+        ids.append(i)
+    table = struct.pack(">H", len(ids)) + b"".join(
+        struct.pack(">HH", i, k + 2) for k, i in enumerate(ids))
+    lib = gbdaxart._glib([table, gbdaxart.palette_entry(gbdaxart.ICON_BASE)] + ents,
+                         b"TILE", 1)
+    return lib + (TRAILER if na else b""), na
+
+
+def amiga_file(amiga_dir, name):
+    """One .DAA by name, any case: {id: block}, or None."""
+    names = {f.upper(): f for f in os.listdir(amiga_dir)}
+    f = names.get(name.upper())
+    if f is None:
+        return None
+    with open(os.path.join(amiga_dir, f), "rb") as fh:
+        return gbdaa.blocks(fh.read())[0]
+
+
+def _dax_ordered(path):
+    """A DOS archive's blocks in id order, as gbs_dax_icons reads them."""
+    bl = ecl.dax_blocks(open(path, "rb").read())
+    return [(i, bl[i]) for i in sorted(bl)]
+
+
+def build_floors(dos_dir, amiga_dir, template):
+    """{file name: bytes} for the Amiga floors, as far as the archives are
+    there."""
+    cok = not os.path.exists(os.path.join(dos_dir, "DKK.CFG"))
+    rand = amiga_file(amiga_dir, "RANDCOM.DAA") if cok else None
+    rand = rand.get(1) if rand else None
+    if cok and rand is None:
+        return {}
+    out = {}
+    for name, kind in (("DUNG1%d.CTL", "DUNGCOM"), ("WILD1%d.CTL", "WILDCOM")):
+        bl = amiga_file(amiga_dir, kind + ".DAA")
+        if not bl or 1 not in bl:
+            continue
+        fn = dungeon_set if kind == "DUNGCOM" else wild_set
+        out[name % AMIGA_COMBAT_SET] = fn(bl[1], template, rand)
+    return out
+
+
+def build_icons(dos_dir, amiga_dir):
+    """[(file name, bytes, amiga count)] for the icon libraries."""
+    out = []
+    for n, path in _dos_files(dos_dir, "CPIC"):
+        ami = amiga_file(amiga_dir, "CPIC%d.DAA" % n) or {}
+        data, na = icon_library(_dax_ordered(path), ami)
+        out.append(("CPI%s.CTL" % chr(ord("C") + n - 1), data, na))
+    return out
+
+
 def build_all(dos_dir, amiga_dir, out_dir):
     """Every library; -> [(file name, amiga count, dos count)]."""
     perfile = not os.path.exists(os.path.join(dos_dir, "DKK.CFG"))
@@ -204,11 +408,26 @@ def build_all(dos_dir, amiga_dir, out_dir):
 
 
 def main(argv):
+    template = None
+    if "--floor" in argv:
+        k = argv.index("--floor")
+        template = open(argv[k + 1], "rb").read()
+        argv = argv[:k] + argv[k + 2:]
     if len(argv) != 3:
         print(__doc__)
         return 2
-    for name, na, nd in build_all(*argv):
+    dos_dir, amiga_dir, out_dir = argv
+    for name, na, nd in build_all(dos_dir, amiga_dir, out_dir):
         print("%s: %d Amiga, %d DOS" % (name, na, nd))
+    for name, data, na in build_icons(dos_dir, amiga_dir):
+        with open(os.path.join(out_dir, name), "wb") as fh:
+            fh.write(data)
+        print("%s: %d Amiga icons" % (name, na))
+    if template is not None:
+        for name, data in build_floors(dos_dir, amiga_dir, template).items():
+            with open(os.path.join(out_dir, name), "wb") as fh:
+                fh.write(data)
+            print("%s: the Amiga floor" % name)
     return 0
 
 

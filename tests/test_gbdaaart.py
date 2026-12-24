@@ -156,3 +156,134 @@ def test_trailer_only_with_amiga_pictures(tmp_path):
     for lib, marked in ((g, True), (h, False)):
         size = struct.unpack_from(">I", lib, 4)[0]
         assert lib[size:] == (gbdaaart.TRAILER if marked else b"")
+
+
+# --- fights: floors and icons ------------------------------------------------
+
+from test_gbdaa import archive9, rgb4, to_planes                   # noqa: E402
+from test_gbdaxart import template as frua_set, tile_block         # noqa: E402
+import gbdaa                                                       # noqa: E402
+
+# Own colours no step from any EGA colour: every gun 2, 3, 7, 8, 12 or 13.
+OWN = [(17 * a, 17 * b, 17 * c) for a, b, c in
+       [(2, 3, 7), (3, 7, 8), (7, 8, 12), (8, 12, 13), (12, 13, 2), (13, 2, 3),
+        (2, 8, 13), (3, 12, 2), (7, 13, 3), (8, 2, 7), (12, 3, 8), (13, 7, 12),
+        (2, 2, 2), (13, 13, 13), (7, 7, 7), (3, 3, 12)]]
+# Champions: its EGA half first, a step off in places (44e for 55f)
+COK_PAL = [tuple(max(0, v - 17) if v == 85 else v for v in c) for c in gbdaa.EGA] + OWN
+# Death Knights: its own half first, the EGA one after, out of order
+DKK_PAL = OWN + [gbdaa.EGA[(k * 5) % 16] for k in range(16)]
+
+
+def image_block(pal, items, h, w8):
+    stride = (len(items) * w8 + 1) & ~1
+    strip = [sum((it[y] for it in items), []) for y in range(h)]
+    return (struct.pack(">HHHHB", h, w8, 0, 0, len(items)) + rgb4(pal)
+            + to_planes(strip, 5, stride, h))
+
+
+@pytest.mark.parametrize("pal,ega_first", [(COK_PAL, True), (DKK_PAL, False)])
+def test_combat_slots(pal, ega_first):
+    slots = gbdaaart.combat_slots(pal)
+    for i, s in enumerate(slots):
+        own = (i >= 16) == ega_first
+        if own:
+            assert s == 160 + i % 16
+        else:
+            assert 144 <= s < 160 and gbdaaart.near_ega(pal[i]) == s - 144
+
+
+def test_combat_slots_refuse_two_own_colours_on_one_entry():
+    with pytest.raises(gbdaaart.DaaArtError):
+        gbdaaart.combat_slots(OWN + OWN[1:] + OWN[:1])
+
+
+@pytest.mark.parametrize("pal", [COK_PAL, DKK_PAL])
+def test_floor_tiles_and_colours(pal):
+    rng = random.Random(len(pal) + pal[0][0])
+    items = [rand_rows(rng, 24, 24) for _ in range(5)]
+    t = frua_set(rng, 5, 2)
+    out = gbdaaart.combat_set(image_block(pal, items, 24, 3), t)
+    ents = art_convert.parse(out)
+    slots = gbdaaart.combat_slots(pal)
+    p = ents["offsets"][0]
+    for k in range(5):
+        e = ents["offsets"][k + 1]
+        assert out[e + 8:e + 8 + 576] == bytes(slots[v] for r in items[k] for v in r)
+    for k in (5, 6):                            # FRUA's tiles past the block's
+        e = ents["offsets"][k + 1]
+        assert out[e:ents["offsets"][k + 2]] == t[e:ents["offsets"][k + 2]]
+    clut = {32 + i: tuple(out[p + 8 + 3 * i:p + 11 + 3 * i]) for i in range(224)}
+    for e in range(16):
+        assert clut[144 + e] == gbdaa.EGA[e]
+    for i, c in enumerate(pal):
+        if slots[i] >= 160:
+            assert clut[slots[i]] == c
+    assert clut[176] == tuple(t[p + 8 + 3 * 144:p + 11 + 3 * 144])   # untouched
+
+
+def test_floor_needs_the_palette_to_reach_175():
+    rng = random.Random(3)
+    t = bytearray(frua_set(rng, 2, 0))
+    p = art_convert.parse(bytes(t))["offsets"][0]
+    struct.pack_into(">H", t, p + 4, 175 - 32)          # 32..174
+    with pytest.raises(gbdaaart.DaaArtError):
+        gbdaaart.combat_set(image_block(DKK_PAL, [rand_rows(rng, 24, 24)] * 2, 24, 3),
+                            bytes(t))
+
+
+def test_death_knights_wilderness_is_its_first_38_tiles():
+    rng = random.Random(45)
+    items = [rand_rows(rng, 24, 24) for _ in range(45)]
+    t = frua_set(rng, 40, 0)
+    out = gbdaaart.wild_set(image_block(DKK_PAL, items, 24, 3), t)
+    ents = art_convert.parse(out)["offsets"]
+    for k in (38, 39):                          # FRUA's table and chair stay
+        assert out[ents[k + 1]:ents[k + 2]] == t[ents[k + 1]:ents[k + 2]]
+    assert out[ents[38]:ents[39]] != t[ents[38]:ents[39]]
+
+
+@pytest.mark.parametrize("pal,clear", [(COK_PAL, 0), (DKK_PAL, 16)])
+def test_icon_see_through(pal, clear):
+    rng = random.Random(clear)
+    rows = rand_rows(rng, 24, 48)
+    ent = gbdaaart.icon_entry(image_block(pal, [rows], 24, 6))
+    h, _, _ = struct.unpack_from(">Hhh", ent, 0)
+    assert (h, ent[6], ent[7]) == (24, 6, 0xc5)
+    slots = gbdaaart.combat_slots(pal)
+    assert ent[8:] == bytes(255 if v == clear else slots[v] for r in rows for v in r)
+
+
+def test_icon_library_amiga_by_id_dos_kept():
+    from test_gbdaxart import icon_block as dos_icon
+    rng = random.Random(9)
+    dos = [(i, dos_icon(rng, 24, 3)) for i in (3, 7, 131, 135)]
+    ami = {7: image_block(DKK_PAL, [rand_rows(rng, 24, 24)], 24, 3),
+           135: image_block(DKK_PAL, [rand_rows(rng, 24, 24)], 24, 3),
+           9: image_block(DKK_PAL, [rand_rows(rng, 24, 24)], 24, 3)}
+    lib, na = gbdaaart.icon_library(dos, ami)
+    assert na == 2 and lib.endswith(gbdaaart.TRAILER)
+    ents = entries(lib[:-4])
+    tab = ents[0]
+    assert [struct.unpack_from(">HH", tab, 2 + 4 * k) for k in range(4)] == \
+        [(3, 2), (7, 3), (131, 4), (135, 5)]
+    assert ents[2] == gbdaxart.icon_entry(dos[0][1])
+    assert ents[3] == gbdaaart.icon_entry(ami[7])
+    assert ents[4] == gbdaxart.icon_entry(dos[2][1])
+    lib, na = gbdaaart.icon_library(dos, {})
+    assert na == 0 and lib == gbdaxart.icon_library(dos)
+
+
+def test_champions_icons_by_area_file(tmp_path):
+    from test_gbdaxart import icon_block as dos_icon
+    rng = random.Random(2)
+    a1 = image_block(COK_PAL, [rand_rows(rng, 24, 24)], 24, 3)
+    a2 = image_block(COK_PAL, [rand_rows(rng, 24, 24)], 24, 3)
+    d, a = folders(tmp_path,
+                   {"CPIC1.DAX": dax([(5, dos_icon(rng, 24, 3))]),
+                    "CPIC2.DAX": dax([(5, dos_icon(rng, 24, 3))])},
+                   {"CPIC1.DAA": archive9([(5, a1)]), "cpic2.daa": archive9([(5, a2)])})
+    got = {name: (data, na) for name, data, na in gbdaaart.build_icons(d, a)}
+    assert set(got) == {"CPIC.CTL", "CPID.CTL"}
+    assert entries(got["CPIC.CTL"][0][:-4])[2] == gbdaaart.icon_entry(a1)
+    assert entries(got["CPID.CTL"][0][:-4])[2] == gbdaaart.icon_entry(a2)
