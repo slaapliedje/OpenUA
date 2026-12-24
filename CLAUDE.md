@@ -386,7 +386,16 @@ growing that: Dark Queen of Krynn's opening plays from the game's own files.
   byte for byte by tests/test_gbdaa_c.py; checked identical in the engine
   on Death Knights). Such a library ends in "Amga" past its declared size;
   one without it is rebuilt once the .DAA files are there
-  (`gbs_game_art_broken`). Their
+  (`gbs_game_art_broken`). Their FIGHTS take the Amiga's too when the
+  design has DUNGCOM.DAA and WILDCOM.DAA (and Champions' RANDCOM.DAA;
+  `gbs_daa_fight_art`): the floors as set 125 (DUNG1125/WILD1125.CTL,
+  laid as set 124 is; Death Knights' wilderness its first 38 tiles) and
+  the icons in CPIC.CTL by the DOS archive's ids, per area file in
+  Champions (`gbdaa_combat`, `gbdaa_icon`; reference gbdaaart.py). A
+  game's combat archives share one palette: its EGA half goes to CLUT
+  144..159, its own sixteen to 160..175, which only set 125 sets, so the
+  icons are the Amiga's only with its floors. Checked identical in the
+  engine on Death Knights' first fight (WILD1125.CTL and CPIC.CTL). Their
   libraries start at PICG because PICA..PICF must stay FRUA's: the
   engine's own screens name those by picture number (the treasure after
   a fight asks PICB). Champions numbers its pictures again in each PIC

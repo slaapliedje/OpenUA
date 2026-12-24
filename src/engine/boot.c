@@ -108357,7 +108357,10 @@ static short gbs_open_daa(const char *kind, int f)
 
 	for (k = 0; k < 2; k++) {
 		strcpy(file, sub[k]);           /* not jt431: see gbs_read_game */
-		jt394(file + strlen(file), "%s%d.DAA", kind, f);
+		if (f == 0)                     /* DUNGCOM.DAA: no number */
+			jt394(file + strlen(file), "%s.DAA", kind);
+		else
+			jt394(file + strlen(file), "%s%d.DAA", kind, f);
 		dpath[0] = 0;
 		jt431(dpath, &g_a5_31336);
 		jt431(dpath, file);
@@ -108368,8 +108371,11 @@ static short gbs_open_daa(const char *kind, int f)
 	return -1;
 }
 
-/* Read the tables of `kind`'s .DAA files: the number of ids found. */
-static int gbs_daa_index(const char *kind)
+/* Read the tables of `kind`'s .DAA files: the number of ids found. Of
+ * <kind>1..9 when `only` is 0, of <kind><only> alone when above 0 (the
+ * icons of one of Champions' areas, whose ids each area numbers again),
+ * of the unnumbered <kind>.DAA when below. */
+static int gbs_daa_index_in(const char *kind, int only)
 {
 	static unsigned char head[2 + 9 * 256 + 2];
 	static gbdaa_ent     ent[300];
@@ -108377,7 +108383,7 @@ static int gbs_daa_index(const char *kind)
 
 	memset(g_gbs_daa_has, 0, sizeof g_gbs_daa_has);
 	strcpy(g_gbs_daa_kind, kind);
-	for (f = 1; f <= 9; f++) {
+	for (f = only < 0 ? 0 : only ? only : 1; f <= (only ? (only < 0 ? 0 : only) : 9); f++) {
 		short refnum = gbs_open_daa(kind, f);
 		long  flen = 0, base;
 
@@ -108398,6 +108404,11 @@ static int gbs_daa_index(const char *kind)
 			}
 	}
 	return n;
+}
+
+static int gbs_daa_index(const char *kind)
+{
+	return gbs_daa_index_in(kind, 0);
 }
 
 /* Block `id` of the indexed kind, unpacked into `out`: its length, or
@@ -108428,6 +108439,25 @@ static long gbs_daa_block(unsigned id, unsigned char *out, long max)
 		DisposePtr((Ptr)src);
 	jt411(refnum);
 	return n;
+}
+
+/* The Amiga release's fight art is in the design (gbdaaart.py's
+ * docstring): DUNGCOM.DAA and WILDCOM.DAA, and Champions' RANDCOM.DAA.
+ * Its icons use CLUT 160..175, which only its floors (set 125) set, so
+ * the icons are the Amiga's only with those floors. */
+static int gbs_daa_fight_art(void)
+{
+	static const char *const need[3] = { "DUNGCOM", "WILDCOM", "RANDCOM" };
+	int k;
+
+	for (k = 0; k < (g_gbs_dialect == ECL_GEN1_DOK ? 2 : 3); k++) {
+		short refnum = gbs_open_daa(need[k], 0);
+
+		if (refnum < 0)
+			return 0;
+		jt411(refnum);
+	}
+	return 1;
 }
 
 /* Champions' and Death Knights' pictures (PIC1..9.DAX, BIGPIC1..9.DAX) and
@@ -108611,6 +108641,8 @@ static int gbs_game_art_broken(const char *name, const char *design_path)
 	base[k] = 0;
 	if (!(strncmp(base, "PIC", 3) == 0 && base[3] >= GBS_DAX_PIC_LETTER
 	      && base[3] < GBS_DAX_PIC_LETTER + 9 && base[4] == 0)
+	 && !(strncmp(base, "CPI", 3) == 0 && base[3] >= 'C' && base[3] <= 'E'
+	      && base[4] == 0)
 	 && strcmp(base, "BIGPIC") != 0 && strcmp(base, "SPRIT") != 0)
 		return 0;
 	for (k = 0; k < nseen; k++)
@@ -108636,7 +108668,10 @@ static int gbs_game_art_broken(const char *name, const char *design_path)
 			broken = !(SetFPos(refnum, fsFromStart, want) == noErr
 			           && jt401(refnum, tab, 4) == 4
 			           && memcmp(tab, GBDAA_TRAILER, 4) == 0);
-		} else if (len == want)         /* DOS alone: the Amiga's now? */
+		} else if (len == want && base[0] == 'C')  /* the icons */
+			broken = gbs_daa_fight_art()
+			      && gbs_daa_index_in("CPIC", base[3] - 'C' + 1) > 0;
+		else if (len == want)           /* DOS alone: the Amiga's now? */
 			broken = gbs_daa_index(base[0] == 'P' && base[1] == 'I' ? "PIC"
 			                       : base) > 0;
 		else
@@ -111248,47 +111283,69 @@ static long gbs_dax_file_block(const char *name, int id, unsigned char *out, lon
  * named (g_gbs_icon). 1 when written. */
 static int gbs_write_file(const char *path, const unsigned char *b, long len);
 
+/* An icon of the library: the Amiga's block `b` when the release has it
+ * (gbdaa_icon), else the DOS one (gbda_icon). Its size, or below 0. */
+static long gbs_icon_one(int ami, long got, int b, unsigned char *blk,
+                         unsigned char *out, long max, unsigned char *from)
+{
+	long bl, m;
+
+	if (ami && g_gbs_daa_has[b]
+	 && (bl = gbs_daa_block((unsigned)b, blk, 16384L)) > 0
+	 && (m = gbdaa_icon(blk, bl, out, max)) > 0) {
+		*from = 1;
+		return m;
+	}
+	*from = 0;
+	bl = gbdax_block(g_gbs_daxbuf, got, b, blk, 16384L);
+	return bl <= 0 ? -1 : gbda_icon(blk, bl, out, max);
+}
+
 static int gbs_dax_icons(const char *out, int file)
 {
 	char                 dax[16];
 	static unsigned      id[256];
 	static long          size[256];
-	unsigned char        ids[256], *buf = NULL, *blk;
+	unsigned char        ids[256], *buf = NULL, *blk, from;
 	long                 got, total, at, m;
-	unsigned             n = 0, k;
-	int                  c, b, i, ok = 0;
+	unsigned             n = 0, k, na = 0;
+	int                  c, b, i, ok = 0, ami;
 
 	jt394(dax, "CPIC%d.DAX", file);
 	got = gbs_dax_load(dax);
 	if (got <= 0 || (blk = (unsigned char *)NewPtr(16384L)) == NULL)
 		return 0;
+	/* the same file's Amiga icons, as the area numbers them
+	 * (gbdaaart.build_icons); the DOS archive stays in g_gbs_daxbuf */
+	ami = gbs_daa_fight_art() && gbs_daa_index_in("CPIC", file) > 0;
 	c = gbdax_ids(g_gbs_daxbuf, got, ids, 256);
 	total = GBDA_HDR + 4L * 3 + 2 + 56;
 	for (b = 0; b < 256; b++) {             /* in id order */
-		long bl;
-
 		for (i = 0; i < c && ids[i] != b; i++)
 			;
 		if (i == c)
 			continue;
-		bl = gbdax_block(g_gbs_daxbuf, got, b, blk, 16384L);
-		m = bl <= 0 ? -1 : gbda_icon(blk, bl, NULL, 0);
+		m = gbs_icon_one(ami, got, b, blk, NULL, 0, &from);
 		if (m <= 0)
 			continue;               /* not an icon this reads */
 		id[n] = (unsigned)b;
 		size[n++] = m;
+		na += from;
 		total += 4 + 4 + m;
 	}
-	if (n == 0 || (buf = (unsigned char *)NewPtr(total)) == NULL)
+	if (n == 0 || (buf = (unsigned char *)NewPtr(total + 4)) == NULL)
 		goto done;
 	at = gbda_icon_head(id, size, n, buf);
 	for (k = 0; k < n; k++) {
-		long bl = gbdax_block(g_gbs_daxbuf, got, (int)id[k], blk, 16384L);
-
-		m = gbda_icon(blk, bl, buf + at, total - at);
+		m = gbs_icon_one(ami, got, (int)id[k], blk, buf + at, total - at, &from);
 		if (m != size[k])
 			goto done;
 		at += m;
+	}
+	if (na) {                       /* gbdaaart.icon_library */
+		memcpy(buf + at, GBDAA_TRAILER, 4);
+		total += 4;
+		at += 4;
 	}
 	if (at == total && gbs_write_file(out, buf, total)) {
 		ok = 1;
@@ -113623,29 +113680,45 @@ done:
  * those tiles in a dungeon). A set that cannot be made stays FRUA's. 1
  * when the set is there. */
 #define GBS1_COMBAT_SET 124
-static signed char g_gbs1_combat_made[2];   /* 0 not tried, 1 made, -1 failed */
+/* The Amiga release's floors when the design has them (gbs_daa_fight_art;
+ * gbdaaart.py combat_set): the same tiles in its own 32 colours, the EGA
+ * half at 144..159 and its own sixteen at 160..175. The icons go with them. */
+#define GBS1_COMBAT_SET_AMIGA 125
+#define GBS1_DAA_BLOCK 0x5000L          /* Death Knights' WILDCOM: 16,393 */
+static signed char g_gbs1_combat_made[2][2];   /* [amiga][wild]: 0 not tried, 1 made, -1 failed */
+static int g_gbs1_force_dos;
+static int gbs1_combat_set_dos(int wild);
 
+/* The set to fight on: 125 or 124, or 0 when neither could be made. */
 static int gbs1_combat_set(int wild)
 {
 	static const char *const dax_name[2] = { "DUNGCOM.DAX", "WILDCOM.DAX" };
-	static const char *const set_name[2] = { "DUNG1124.CTL", "WILD1124.CTL" };
+	static const char *const daa_name[2] = { "DUNGCOM", "WILDCOM" };
+	static const char *const set_name[2][2] = {
+		{ "DUNG1124.CTL", "WILD1124.CTL" }, { "DUNG1125.CTL", "WILD1125.CTL" }
+	};
+	static signed char dkk_wild[GBDAA_DKK_WILD_N];
 	unsigned char *tmpl = NULL, *out = NULL, *blk = NULL;
 	char           path[210];
 	short          refnum;
 	long           tl, bl, ol = -1, ix = -1;
 	unsigned       ids, i;
+	int            ami = !g_gbs1_force_dos && gbs_daa_fight_art();
+	int            set = ami ? GBS1_COMBAT_SET_AMIGA : GBS1_COMBAT_SET;
 
-	if (g_gbs1_combat_made[wild])
-		return g_gbs1_combat_made[wild] > 0;
-	g_gbs1_combat_made[wild] = -1;
+	if (g_gbs1_combat_made[ami][wild] > 0)
+		return set;
+	if (g_gbs1_combat_made[ami][wild] < 0)
+		return ami ? gbs1_combat_set_dos(wild) : 0;
+	g_gbs1_combat_made[ami][wild] = -1;
 	path[0] = 0;
 	jt431(path, &g_a5_31336);
-	jt431(path, set_name[wild]);
+	jt431(path, set_name[ami][wild]);
 	refnum = jt398(path, 0);
 	if (refnum >= 0) {
 		jt411(refnum);
-		g_gbs1_combat_made[wild] = 1;   /* there already */
-		return 1;
+		g_gbs1_combat_made[ami][wild] = 1;      /* there already */
+		return set;
 	}
 	{
 		/* FRUA's WILDCOM.CTL is 97 KB and only its set 1 (24 KB) is
@@ -113680,7 +113753,7 @@ static int gbs1_combat_set(int wild)
 		room = sz + 0x1000L;            /* the set out: its tiles' size */
 		tmpl = (unsigned char *)NewPtr(room);
 		out = (unsigned char *)NewPtr(room);
-		blk = (unsigned char *)NewPtr(0x4000L);
+		blk = (unsigned char *)NewPtr(ami ? GBS1_DAA_BLOCK : 0x4000L);
 		if (tmpl == NULL || out == NULL || blk == NULL) {
 			dbg_file_num("gbs: no room to build the combat floor, largest ",
 			             (long)FreeMem());
@@ -113688,6 +113761,27 @@ static int gbs1_combat_set(int wild)
 		}
 		if (dax_side_at("WILDCOM.CTL", (long)a, tmpl, sz) != sz)
 			goto done;
+		if (ami) {                      /* gbdaaart.dungeon_set / wild_set */
+			for (i = 0; i < GBDAA_DKK_WILD_N; i++)
+				dkk_wild[i] = (signed char)i;
+			if (gbs_daa_index_in(daa_name[wild], -1) <= 0
+			 || (bl = gbs_daa_block(1, blk, GBS1_DAA_BLOCK)) <= 0)
+				goto done;
+			ol = gbdaa_combat(blk, bl, tmpl, sz,
+			                  !wild ? NULL : cok ? gbda_cok_wild : dkk_wild,
+			                  !wild ? 0 : cok ? GBDA_COK_WILD_N : GBDAA_DKK_WILD_N,
+			                  out, room);
+			if (!cok && !wild && ol > 0)
+				ol = gbda_dkk_furniture(out, ol);
+			if (cok && ol > 0) {
+				memcpy(tmpl, out, (size_t)ol);
+				ol = gbs_daa_index_in("RANDCOM", -1) > 0
+				  && (bl = gbs_daa_block(1, blk, GBS1_DAA_BLOCK)) > 0
+				   ? gbdaa_combat(blk, bl, tmpl, ol, gbda_cok_rand,
+				                  GBDA_COK_WILD_N, out, room) : -1;
+			}
+			goto made;
+		}
 		bl = gbs_dax_file_block(dax_name[wild], 1, blk, 0x4000L);
 		if (bl <= 0)
 			goto done;
@@ -113706,15 +113800,32 @@ static int gbs1_combat_set(int wild)
 			                          GBDA_COK_WILD_N, out, room) : -1;
 		}
 	}
+made:
 	if (ol > 0 && gbs_write_file(path, out, ol)) {
-		dbg_file_str("gbs: combat floor written: ", set_name[wild]);
-		g_gbs1_combat_made[wild] = 1;
+		dbg_file_str("gbs: combat floor written: ", set_name[ami][wild]);
+		g_gbs1_combat_made[ami][wild] = 1;
 	}
 done:
 	if (tmpl != NULL) DisposePtr((Ptr)tmpl);
 	if (out != NULL) DisposePtr((Ptr)out);
 	if (blk != NULL) DisposePtr((Ptr)blk);
-	return g_gbs1_combat_made[wild] > 0;
+	if (g_gbs1_combat_made[ami][wild] > 0)
+		return set;
+	if (ami) {                      /* the Amiga's failed: the DOS floor */
+		dbg_file_str("gbs: the Amiga floor failed, DOS's instead: ", set_name[1][wild]);
+		return gbs1_combat_set_dos(wild);
+	}
+	return 0;
+}
+
+static int gbs1_combat_set_dos(int wild)
+{
+	int set;
+
+	g_gbs1_force_dos = 1;
+	set = gbs1_combat_set(wild);
+	g_gbs1_force_dos = 0;
+	return set;
 }
 
 /* A fight in Champions' or Death Knights' area outside a dungeon (cell
@@ -113781,7 +113892,11 @@ static unsigned char gbs1_wild_fight(void)
 	if (!g_gbs_active || (g_gbs_dialect != ECL_GEN1 && g_gbs_dialect != ECL_GEN1_DOK)
 	 || ecl_peek(&g_gbs_vm, GBS1_CELL_DUNGEON) != 0)
 		return 0;
-	return gbs1_combat_set(1) ? (unsigned char)GBS1_COMBAT_SET : 1;
+	{
+		int set = gbs1_combat_set(1);
+
+		return set ? (unsigned char)set : 1;
+	}
 }
 
 /* A fight on Champions' or Death Knights' own floor (`set` the set it
@@ -113952,7 +114067,7 @@ static int gbs1_dkk_wild(unsigned char wild)
 /* 1 when the fight's set is Champions' or Death Knights' own floor. */
 static int gbs1_own_set(unsigned char set)
 {
-	return set == GBS1_COMBAT_SET && g_gbs_active
+	return (set == GBS1_COMBAT_SET || set == GBS1_COMBAT_SET_AMIGA) && g_gbs_active
 	    && (g_gbs_dialect == ECL_GEN1 || g_gbs_dialect == ECL_GEN1_DOK);
 }
 
@@ -114025,7 +114140,11 @@ static unsigned char gbs_combat_backdrop(unsigned char lib_id)
 	short refnum;
 
 	if (g_gbs_active && (g_gbs_dialect == ECL_GEN1 || g_gbs_dialect == ECL_GEN1_DOK))
-		return gbs1_combat_set(0) ? (unsigned char)GBS1_COMBAT_SET : lib_id;
+	{
+		int set = gbs1_combat_set(0);
+
+		return set ? (unsigned char)set : lib_id;
+	}
 	if (!g_gbs_active || g_gbs_dialect != ECL_GEN2 || g_gbs_backdrop == 0
 	 || g_gbs_backdrop > 99)
 		return lib_id;
