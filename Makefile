@@ -76,8 +76,23 @@ PLATFORM_SRC := platform/planar.c platform/mulprof.c \
                 platform/unix/sysv_rt.c \
                 platform/unix/snprintf.c \
                 platform/amiga/vdi_stub.c
+else ifeq ($(MACHINE),vm)
+# The modern hosts (ADR-0027): an Atari program that runs inside host/uavm's
+# 68k core. Files go through GEMDOS (compat/files.c), which the host carries
+# out on its own files; the screen, input and clock are trap #15
+# (platform/vm/vmcall.h). Run it with `host/uavm -C <game folder> openua.vm`.
+include toolchain/m68k-atari-mint.mk
+TARGET       := openua.vm
+PLATFORM_SRC := platform/planar.c platform/mulprof.c \
+                platform/vm/display_vm.c \
+                platform/vm/input_vm.c \
+                platform/vm/sound_vm.c \
+                platform/vm/sys_vm.c \
+                platform/vm/dbglog_vm.c \
+                platform/amiga/vdi_stub.c
+CFLAGS += -DFRUA_VM
 else
-$(error unknown MACHINE '$(MACHINE)' — use 'falcon', 'amiga' or 'amix')
+$(error unknown MACHINE '$(MACHINE)' — use 'falcon', 'amiga', 'amix' or 'vm')
 endif
 
 SRCDIRS := src src/engine compat
@@ -775,7 +790,7 @@ clean:
 	    installer/strs_map_dos12.h
 	find src compat platform third_party -name '*.o' -delete 2>/dev/null || true
 	find src compat platform third_party -name '*.d' -delete 2>/dev/null || true
-	$(RM) frua frua.prg uainst.prg uainst.ttp uainst_amiga uainst.info frua.info openua modman.prg modman_amiga
+	$(RM) frua frua.prg uainst.prg uainst.ttp uainst_amiga uainst.info frua.info openua openua.vm modman.prg modman_amiga
 	@# The other machine tools too: their rules depend on the sources only, so
 	@# a compiler change (the Amiga's 6.5 -> 16, 2026-11-26) left the old
 	@# builds in place, and mkhwdist packed a stale uaconv.
