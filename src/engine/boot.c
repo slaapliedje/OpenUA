@@ -23088,6 +23088,16 @@ static void cch_unlink(const char *base)
  * because it owned a private namespace. This one does not. */
 static char cg_pool_fn[16][16];
 
+/* A loaded game REPLACES the pool with its party: the slots no longer hold
+ * the characters whose files cg_pool_fn names. Those characters still live
+ * in their files, so forget the files rather than let save_roster take each
+ * slot the party does not fill for a deleted character and remove his file
+ * (a load used to delete every hall character not in the saved party). */
+static void cg_pool_forget_files(void)
+{
+	memset(cg_pool_fn, 0, sizeof cg_pool_fn);
+}
+
 /* Write each pool character to its own CHARnnnn.CHR file; delete the files
  * for the now-unused higher slots so a removed character doesn't linger.
  *
@@ -42777,6 +42787,7 @@ static short jt579(short refNum)
 		*(long *)cg_pool[i] = 0;
 		jt590(cg_pool[i]);
 	}
+	cg_pool_forget_files();
 	save_roster();
 	return (short)(err ? -1 : 0);
 }
@@ -112788,6 +112799,7 @@ static int gbs_qsv_load(int slot)
 		*(long *)cg_pool[i] = 0;
 		jt590(cg_pool[i]);
 	}
+	cg_pool_forget_files();
 	save_roster();
 
 	/* where, read back by jt582's tail (record -> globals) */
@@ -112934,6 +112946,7 @@ static int gbs_dax_save_load(int slot)
 		*(long *)cg_pool[i] = 0;
 		jt590(cg_pool[i]);
 	}
+	cg_pool_forget_files();
 	save_roster();
 
 	/* where, read back by jt582's tail (record -> globals) */
