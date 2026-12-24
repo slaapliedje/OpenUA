@@ -1,0 +1,88 @@
+/*
+ * uavm — the modern-host runner for OpenUA (ADR-0027).
+ *
+ * It runs the engine's 68k build (MACHINE=vm, an ordinary Atari program)
+ * in the Musashi 68k core, with no TOS ROM and no emulated hardware: the
+ * program's GEMDOS, BIOS and XBIOS traps are carried out here on the
+ * host's own files (as Hatari's GEMDOS drive does), and its screen,
+ * input and clock come through trap #15 (platform/vm/vmcall.h).
+ */
+#ifndef UAVM_H
+#define UAVM_H
+
+#include <stdint.h>
+#include <stdio.h>
+
+/* trap #15 calls: the same list as platform/vm/vmcall.h */
+enum {
+	VM_LOG = 1, VM_PUTS, VM_DISPLAY_INIT, VM_PRESENT, VM_PALETTE,
+	VM_TICKS, VM_KB_POLL, VM_KB_AVAIL, VM_KB_SHIFT, VM_MOUSE_POS,
+	VM_MOUSE_BTN, VM_MOUSE_TAKE, VM_DATETIME, VM_ALERT, VM_MS,
+	VM_INPUT_INIT, VM_DISPLAY_SHUTDOWN, VM_MEM_FREE
+};
+
+/* guest memory */
+extern uint8_t  *g_ram;
+extern uint32_t  g_ram_size;
+
+static inline int in_ram(uint32_t a, uint32_t n)
+{
+	return a < g_ram_size && n <= g_ram_size - a;
+}
+static inline uint32_t rd8(uint32_t a)  { return in_ram(a, 1) ? g_ram[a] : 0; }
+static inline uint32_t rd16(uint32_t a)
+{
+	return in_ram(a, 2) ? (uint32_t)g_ram[a] << 8 | g_ram[a + 1] : 0;
+}
+static inline uint32_t rd32(uint32_t a)
+{
+	return in_ram(a, 4) ? (uint32_t)g_ram[a] << 24 | (uint32_t)g_ram[a + 1] << 16
+	                    | (uint32_t)g_ram[a + 2] << 8 | g_ram[a + 3] : 0;
+}
+static inline void wr8(uint32_t a, uint32_t v)  { if (in_ram(a, 1)) g_ram[a] = (uint8_t)v; }
+static inline void wr16(uint32_t a, uint32_t v)
+{
+	if (in_ram(a, 2)) { g_ram[a] = (uint8_t)(v >> 8); g_ram[a + 1] = (uint8_t)v; }
+}
+static inline void wr32(uint32_t a, uint32_t v)
+{
+	if (in_ram(a, 4)) {
+		g_ram[a] = (uint8_t)(v >> 24); g_ram[a + 1] = (uint8_t)(v >> 16);
+		g_ram[a + 2] = (uint8_t)(v >> 8); g_ram[a + 3] = (uint8_t)v;
+	}
+}
+
+/* a NUL-terminated guest string, copied out (at most n-1 bytes) */
+void guest_str(uint32_t a, char *out, size_t n);
+
+/* the clock */
+uint32_t host_ms(void);
+
+/* gemdos.c */
+void     gemdos_init(const char *root);
+int32_t  gemdos_call(uint32_t sp);	/* trap #1, args at sp */
+uint32_t mem_largest_free(void);
+void     mem_init(uint32_t lo, uint32_t hi);
+void     mem_shrink_tpa(uint32_t bp, uint32_t newsize);
+const char *gemdos_root(void);
+
+/* video.c */
+int      video_init(void);
+void     video_present(uint32_t pixels, uint32_t pitch, int y0, int y1);
+void     video_palette(uint32_t entries, int first, int count, int stride);
+void     video_flush(int force);
+void     video_shot(const char *path);
+void     input_pump(void);
+int32_t  input_kb_poll(void);
+int      input_kb_avail(void);
+int      input_kb_shift(void);
+int32_t  input_mouse_pos(void);
+int      input_mouse_btn(void);
+int      input_mouse_take(void);
+void     input_init(int w, int h);
+void     host_idle_until(uint32_t ms);
+extern int g_quit;
+
+void     uavm_log(const char *s);
+
+#endif /* UAVM_H */
