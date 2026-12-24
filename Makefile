@@ -1160,6 +1160,40 @@ release-all:
 	$(MAKE) release-amiga-ecs
 	@echo "all releases staged under dist/:" && ls dist/*.zip
 
+# ── Modern hosts (ADR-0027) ────────────────────────────────────────────────
+# make release-modern -> dist/openua-linux-x86_64-$(VERSION).zip and
+# dist/openua-windows-x64-$(VERSION).zip: uavm (host/), the release openua.vm,
+# the staging tools and installer/modern/README.txt. No game data. macOS has
+# no zip yet (no cross toolchain here; README says how to build host/uavm).
+MODERN_SDL2_DLL ?= $(HOME)/dev/toolchains/sdl2-mingw/SDL2-2.32.10/x86_64-w64-mingw32/bin/SDL2.dll
+MODERN_SDL2_LIC ?= $(HOME)/dev/toolchains/sdl2-mingw/SDL2-2.32.10/LICENSE.txt
+define MODERN_DIST
+	@rm -rf dist/$(1) && mkdir -p dist/$(1)
+	cp $(2) openua.vm installer/modern/README.txt LICENSE README.md GAMEDATA.md dist/$(1)/
+	sed -n '4,28p' third_party/musashi/m68kcpu.c > dist/$(1)/MUSASHI.txt
+	cat third_party/musashi/softfloat/README.txt >> dist/$(1)/MUSASHI.txt
+	cp tools/stage_dos.py tools/rsrc_from_dos.py tools/rsrcpack.py \
+	    tools/macrsrc.py tools/glb2glib.py tools/xmi2slb.py tools/voc2glb.py \
+	    tools/hlib_extract.py tools/appledouble.py tools/art_convert.py \
+	    installer/strs_map_dos12.json dist/$(1)/
+	cd dist && rm -f $(1).zip && zip -qr $(1).zip $(1)
+endef
+release-modern:
+	$(MAKE) test
+	$(MAKE) clean
+	$(MAKE) MACHINE=vm NOEMBED=1 EXTRA_CFLAGS='-DFRUA_RELEASE -DFRUA_VERSION=\"$(VERSION)\"'
+	$(STRIP) openua.vm
+	$(MAKE) -C host clean
+	$(MAKE) -C host
+	strip host/uavm
+	$(call MODERN_DIST,openua-linux-x86_64-$(VERSION),host/uavm)
+	$(MAKE) -C host WIN64=1
+	x86_64-w64-mingw32-strip host/uavm.exe
+	$(call MODERN_DIST,openua-windows-x64-$(VERSION),host/uavm.exe $(MODERN_SDL2_DLL))
+	cp $(MODERN_SDL2_LIC) dist/openua-windows-x64-$(VERSION)/SDL2-LICENSE.txt
+	cd dist && zip -qr openua-windows-x64-$(VERSION).zip openua-windows-x64-$(VERSION)
+	@ls -l dist/openua-*-$(VERSION).zip
+
 # ── Atari System V package ─────────────────────────────────────────────────
 # make MACHINE=amix AMIX_SYSROOT=... asv-pkg -> dist/openua-$(VERSION).pkg, an
 # SVR4 package datastream for ASV's own `pkgadd -d` (tools/asvpkg.py):
