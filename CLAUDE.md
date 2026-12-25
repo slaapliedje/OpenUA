@@ -349,7 +349,12 @@ ApplLimit for a 1 MB stack); BasiliskII's shared folder refuses partial
 paths and is case-sensitive underneath, so mfs_mac.c walks folders by
 directory ID and re-spells a name it cannot find (a ':HEIRS.DSN:...' open
 failing showed up as "Group 19 in use for ''" from jt127's .glb fallback).
-Sound is silent so far. Test rig: BasiliskII with
+Sound is the shared mixer at 22254 Hz mono, played through a Sound
+Manager channel as a ring of four bufferCmd buffers (platform/mac/
+sound_mac.c); the sequencer runs once per tick of sound rendered.
+BasiliskII needs `nosound false` in its prefs, and
+`SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=f` records its output (S16LE
+stereo 44100) for a check without speakers. Test rig: BasiliskII with
 `rom ~/Apple/Mac/maciici.rom`, a COPY of `~/Apple/Mac/System7_5_3.img`,
 `extfs` = a folder holding the game data and OpenUA.APPL with its .rsrc/
 .finf, on a private Xvfb (never the user's ~/.basilisk_ii_prefs). Set 256

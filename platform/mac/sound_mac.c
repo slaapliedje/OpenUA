@@ -1,30 +1,49 @@
 /*
- * Mac sound (ADR-0028), for now silent: the engine's VBL task (the
- * sequencer) runs by the clock from the input and time polls, as on the
- * VM (platform/vm/sound_vm.c, which this follows so that Sound Manager
- * output can go where the VM hands its frames to the host).
+ * Mac sound (ADR-0028): the shared mixer (platform/sound_mix.c) rendered
+ * here, 8-bit mono at the Mac's own 22254.54 Hz, and played through a
+ * Sound Manager sampledSynth channel. A ring of NBUF short buffers: each
+ * goes in as a bufferCmd and a callBackCmd, the callback (interrupt time)
+ * counts it done, and the poll renders and queues the next as one comes
+ * free. The engine's VBL task (the sequencer) runs once per tick of
+ * sound rendered, as on the VM (platform/vm/sound_vm.c); while nothing is
+ * audible it runs by TickCount from the input and time polls.
+ *
+ * Only this file and the other platform/mac files include Apple's headers.
  */
 #ifdef FRUA_MAC
 
 #include <stddef.h>
+#include <string.h>
+#include <Multiverse.h>
 
 #include "plat_sound.h"
 #include "plat_midi.h"
 #include "sound_mix.h"
 #include "mac_tb.h"
+#include "dbglog.h"
 
-#define RATE		25033		/* the STe/TT rate the Atari builds use */
-#define LEAD_MS		200		/* how far ahead of the play position */
-#define CHUNK		4096		/* the most rendered per write */
+#define MAC_HZ		22254		/* rate22khz, the Mac's own rate */
+#define MAC_RATE22	0x56EE8BA3UL	/* the same as a Fixed */
+#define MAC_INITMONO	0x0080
+#define NBUF		4
+#define BUFN		1024		/* ~46 ms a buffer, ~184 ms ahead */
 #define HIGHPASS_HZ	50		/* FRUA's bass reaches ~26 Hz: cut it */
 
 static void (*s_vbl_hook)(void);
 static unsigned long s_vbl_tick;	/* ticks the clock-driven VBL has run */
 static unsigned long s_seq_tick;	/* ticks the sequencer has run */
-static long s_tick_frac;		/* 60ths of a frame owed */
+static long s_tick_left;		/* samples left in this tick */
+static long s_tick_frac;		/* 60ths of a sample owed */
 static int s_open;
 static volatile int s_in_vbl;
-static signed char s_buf[CHUNK];
+
+static SndChannelPtr s_chan;
+static SoundHeader s_hdr[NBUF];
+static unsigned char s_pcm[NBUF][BUFN];
+static int s_next;			/* the ring slot to fill next */
+static int s_queued;			/* buffers handed to the channel */
+static volatile long s_done;		/* buffers it has finished (callback) */
+static long s_taken;			/* s_done already counted back */
 
 static unsigned long ticks_now(void)
 {
@@ -39,45 +58,92 @@ static void run_seq(void)
 		s_vbl_hook();
 }
 
-static void put(long bytes)
+/* Interrupt time: one buffer played out. Touches nothing but a counter. */
+static pascal void snd_done(SndChannelPtr chan, SndCommand *cmd)
 {
-	mix_highpass_stereo((char *)s_buf, bytes / 2);
-	(void)bytes;
+	(void)chan;
+	(void)cmd;
+	s_done++;
 }
 
-/* Queue sound up to the lead, one tick at a time with the sequencer run
- * between ticks: it rewrites the voices once a tick and the mixer plays
- * whatever they hold. */
+static long tick_len(void)
+{
+	long n = MAC_HZ / 60;
+
+	s_tick_frac += MAC_HZ % 60;
+	if (s_tick_frac >= 60) {
+		s_tick_frac -= 60;
+		n++;
+	}
+	return n;
+}
+
+/* Render one buffer, the sequencer run at each tick boundary inside it
+ * (it rewrites the voices once a tick and the mixer plays what they hold),
+ * as unsigned 8-bit, and queue it. */
+static void queue_one(void)
+{
+	unsigned char *buf = s_pcm[s_next];
+	SoundHeader *h = &s_hdr[s_next];
+	SndCommand c;
+	long got = 0, i;
+
+	while (got < BUFN) {
+		long n;
+
+		if (s_tick_left <= 0)
+			s_tick_left = tick_len();
+		n = s_tick_left;
+		if (n > BUFN - got)
+			n = BUFN - got;
+		mix_render((char *)buf + got, n);
+		got += n;
+		s_tick_left -= n;
+		if (s_tick_left == 0)
+			run_seq();
+	}
+	mix_highpass((char *)buf, BUFN);
+	for (i = 0; i < BUFN; i++)
+		buf[i] ^= 0x80;			/* signed -> offset binary */
+
+	memset(h, 0, sizeof *h);
+	h->samplePtr = (Ptr)buf;
+	h->length = BUFN;
+	h->sampleRate = (Fixed)MAC_RATE22;
+	h->encode = stdSH;
+	h->baseFrequency = 60;
+	c.cmd = bufferCmd;
+	c.param1 = 0;
+	c.param2 = (long)h;
+	if (SndDoCommand(s_chan, &c, true) != noErr)
+		return;
+	c.cmd = callBackCmd;
+	c.param1 = 0;
+	c.param2 = 0;
+	(void)SndDoCommand(s_chan, &c, true);
+	s_queued++;
+	s_next = (s_next + 1) % NBUF;
+}
+
+/* Count back the buffers played and fill the free ones. Returns how many
+ * were queued. Nothing is queued while nothing is audible: the ring runs
+ * dry and the clock drives the sequencer. */
 static int refill(void)
 {
-	long want, q, got = 0;
-	int ticks = 0;
+	long done = s_done;
+	int n = 0;
 
-	if (!s_open || !mix_audible())
+	s_queued -= (int)(done - s_taken);
+	s_taken = done;
+	if (s_queued < 0)
+		s_queued = 0;
+	if (!s_open)
 		return 0;
-	want = (long)mix_hz * 2 * LEAD_MS / 1000;
-	q = want;
-	while (q + got < want && mix_audible()) {
-		long n = mix_hz / 60;
-
-		s_tick_frac += mix_hz % 60;
-		if (s_tick_frac >= 60) {
-			s_tick_frac -= 60;
-			n++;
-		}
-		if (got + n * 2 > CHUNK) {
-			put(got);
-			q += got;
-			got = 0;
-		}
-		mix_render_stereo((char *)s_buf + got, n);
-		got += n * 2;
-		run_seq();
-		ticks++;
+	while (s_queued < NBUF && mix_audible()) {
+		queue_one();
+		n++;
 	}
-	if (got > 0)
-		put(got);
-	return ticks;
+	return n;
 }
 
 /* One VBL per tick since the last call; a long stall is not replayed in a
@@ -100,7 +166,7 @@ void mac_vbl_poll(void)
 		s_seq_tick = now - 4;
 	while (s_vbl_tick < now && n++ < 4) {
 		s_vbl_tick++;
-		if (s_seq_tick < s_vbl_tick && !(s_open && mix_audible()))
+		if (s_seq_tick < s_vbl_tick && !(s_open && s_queued > 0))
 			run_seq();
 	}
 	(void)refill();			/* a voice the task just started */
@@ -108,7 +174,7 @@ void mac_vbl_poll(void)
 }
 
 /* From every engine function (boot.c's PROBE): every 256th call, a poll,
- * so a long stretch of engine work still feeds the queue. */
+ * so a long stretch of engine work still feeds the channel. */
 void plat_probe_poll(const char *name)
 {
 	static unsigned n;
@@ -120,13 +186,16 @@ void plat_probe_poll(const char *name)
 
 int plat_sound_init(void)
 {
-	long hz;
-
 	s_vbl_tick = s_seq_tick = ticks_now();
-	hz = 0;			/* no Sound Manager output yet */
-	if (hz <= 0)
+	s_chan = NULL;
+	if (SndNewChannel(&s_chan, sampledSynth, MAC_INITMONO,
+			  NewSndCallbackUPP(snd_done)) != noErr) {
+		s_chan = NULL;
+		dbg_log("snd: no Sound Manager channel, silent");
 		return 1;			/* no sound: the shim continues silent */
-	mix_hz = (int)hz;
+	}
+	dbg_log("snd: Sound Manager channel, 22254 Hz mono");
+	mix_hz = MAC_HZ;
 	mix_reset_phases();
 	mix_set_highpass(HIGHPASS_HZ);
 	s_open = 1;
@@ -140,6 +209,10 @@ void plat_sound_shutdown(void)
 	mix_effect_stop();
 	mix_tone_off();
 	s_open = 0;
+	if (s_chan != NULL) {
+		(void)SndDisposeChannel(s_chan, true);
+		s_chan = NULL;
+	}
 }
 
 int plat_sound_play_mono8(const signed char *samples, long count, int rate_hz)
