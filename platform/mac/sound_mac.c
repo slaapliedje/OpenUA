@@ -228,9 +228,15 @@ void plat_sound_stop(void)
 	mix_effect_stop();
 }
 
+/* The engine waits for an effect by spinning on this (l7ee0, as the Mac
+ * spins on the Sound Driver's busy word), and here the mixer moves only
+ * when something polls: so the wait polls, or it never ends. */
 int plat_sound_playing(void)
 {
-	return s_open ? mix_effect_playing() : 0;
+	if (!s_open)
+		return 0;
+	mac_vbl_poll();
+	return mix_effect_playing();
 }
 
 int plat_sound_synth_start(const void *ftsoundrec)
