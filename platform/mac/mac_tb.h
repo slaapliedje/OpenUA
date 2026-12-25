@@ -6,9 +6,12 @@
 
 #define MAC_GW     320
 #define MAC_GH     200
-#define MAC_SCALE  2
+#define MAC_SCALE  2		/* the colour window; see mac_scale() */
 
 void      mac_toolbox_init(void);	/* once, before anything draws  */
+int       mac_has_color_qd(void);	/* Color QuickDraw (SysEnvirons)  */
+int       mac_mono_screen(void);	/* none, or a 1-bit main screen   */
+short     mac_scale(void);		/* window pixels per engine pixel */
 void      mac_pump(void);		/* the event queue, once a tick  */
 WindowPtr mac_window(void);		/* NULL before the display is up */
 void      mac_redraw(void);		/* the whole frame again (update) */

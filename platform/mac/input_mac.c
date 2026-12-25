@@ -210,8 +210,8 @@ void plat_mouse_pos(short *h, short *v)
 		SetPort((GrafPtr)w);
 		GetMouse(&p);
 		SetPort(old);
-		x = (short)(p.h / MAC_SCALE);
-		y = (short)(p.v / MAC_SCALE);
+		x = (short)(p.h / mac_scale());
+		y = (short)(p.v / mac_scale());
 	}
 	if (x < 0) x = 0;
 	if (y < 0) y = 0;

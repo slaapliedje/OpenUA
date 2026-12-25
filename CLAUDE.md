@@ -353,6 +353,15 @@ failing showed up as "Group 19 in use for ''" from jt127's .glb fallback).
 Sound is the shared mixer at 22254 Hz mono, played through a Sound
 Manager channel as a ring of four bufferCmd buffers (platform/mac/
 sound_mac.c); the sequencer runs once per tick of sound rendered.
+Black and white (no Color QuickDraw, or a 1-bit main screen;
+`mac_mono_screen`): each palette entry's brightness, contrast 1.8 about
+mid-grey, dithered 4x4 ordered into a 1-bit BitMap, 1x on a 512x342
+screen and 2x where 640x400 fits; brightness alone loses coloured text
+on FRUA's grey panels (red headings, a monster's green name). Test it in
+BasiliskII with Monitors at Black & White and `screen win/512/342`; it
+has never run on a 68000 (no Plus/SE/Classic ROM here; the CPU68K=68000
+objects hold no 020 instruction). BasiliskII ignores SIGTERM: kill -9
+its PID, or the next start shares the system disk with the old one.
 BasiliskII needs `nosound false` in its prefs, and
 `SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=f` records its output (S16LE
 stereo 44100) for a check without speakers. Test rig: BasiliskII with

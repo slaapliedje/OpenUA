@@ -69,6 +69,25 @@ void plat_alert(const char *text)
 	SysBeep(10);
 }
 
+int mac_has_color_qd(void)
+{
+	SysEnvRec env;
+
+	if (SysEnvirons(1, &env) != noErr)
+		return 0;
+	return env.hasColorQD ? 1 : 0;
+}
+
+int mac_mono_screen(void)
+{
+	GDHandle gd;
+
+	if (!mac_has_color_qd())
+		return 1;
+	gd = GetMainDevice();
+	return (gd != NULL && (**(**gd).gdPMap).pixelSize == 1) ? 1 : 0;
+}
+
 unsigned long plat_mem_largest_free(void)
 {
 	return (unsigned long)MaxBlock();
