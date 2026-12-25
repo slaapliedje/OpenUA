@@ -332,6 +332,31 @@ go in the game folder. Test it in the shared Windows VM (`winvm`; it has
 no sound device). CI builds and starts uavm on Linux x86-64/ARM64 and
 macOS ARM64; it has never PLAYED on a Mac. F12 is the screenshot key.
 
+## The Mac 68k (ADR-0028)
+
+`make MACHINE=mac mac-app` builds the same engine and shim with Retro68
+(`toolchain/m68k-apple-macos.mk`, `RETRO68` = ~/opt/Retro68-build/toolchain)
+into OpenUA.APPL (+ `.rsrc/`, `.finf/` for BasiliskII's shared folder),
+OpenUA.bin (MacBinary) and OpenUA.dsk. platform/mac/ is the backend: an
+8-bit PixMap of the chunky surface CopyBits'd into a window doubled,
+Event Manager keys as Atari scancodes, TickCount. Only platform/mac/*.c
+include Apple's headers (`<Multiverse.h>`); compat/files_mac.c reaches
+the File Manager through platform/mac/macfs.h, so the shim's FSOpen and
+the real one never meet (Pascal traps have upper-case or no symbols, so
+nothing clashes at link). Traps already paid for: Retro68's start code
+does no Toolbox init and no MaxApplZone (sys_mac.c does, and lowers
+ApplLimit for a 1 MB stack); BasiliskII's shared folder refuses partial
+paths and is case-sensitive underneath, so mfs_mac.c walks folders by
+directory ID and re-spells a name it cannot find (a ':HEIRS.DSN:...' open
+failing showed up as "Group 19 in use for ''" from jt127's .glb fallback).
+Sound is silent so far. Test rig: BasiliskII with
+`rom ~/Apple/Mac/maciici.rom`, a COPY of `~/Apple/Mac/System7_5_3.img`,
+`extfs` = a folder holding the game data and OpenUA.APPL with its .rsrc/
+.finf, on a private Xvfb (never the user's ~/.basilisk_ii_prefs). Set 256
+colours in Monitors once (it starts in black and white). The Finder only
+lists files that were there when its window opened; select by typing the
+name and open with alt+o. About two minutes to the menu without JIT.
+
 ## Module manager (ADR-0025)
 
 The manager runs ON the ST and the Amiga, in C ("desktop" in that request
