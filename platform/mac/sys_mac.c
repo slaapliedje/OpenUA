@@ -8,7 +8,7 @@
 #include "mac_tb.h"
 #include "plat_sys.h"
 
-#define STACK_BYTES (1024L * 1024L)	/* the engine runs deep */
+#define STACK_BYTES (256L * 1024L)	/* the Amiga runs it on 256 KB */
 
 static int s_tb_up;
 

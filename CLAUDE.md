@@ -345,7 +345,8 @@ the File Manager through platform/mac/macfs.h, so the shim's FSOpen and
 the real one never meet (Pascal traps have upper-case or no symbols, so
 nothing clashes at link). Traps already paid for: Retro68's start code
 does no Toolbox init and no MaxApplZone (sys_mac.c does, and lowers
-ApplLimit for a 1 MB stack); BasiliskII's shared folder refuses partial
+ApplLimit for a 256 KB stack, the Amiga's; the app asks for 6 MB and
+runs in 3.5 MB, about 290 KB spare through menu, walk, fight and save); BasiliskII's shared folder refuses partial
 paths and is case-sensitive underneath, so mfs_mac.c walks folders by
 directory ID and re-spells a name it cannot find (a ':HEIRS.DSN:...' open
 failing showed up as "Group 19 in use for ''" from jt127's .glb fallback).

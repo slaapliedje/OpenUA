@@ -18,6 +18,6 @@ resource 'SIZE' (-1) {
 	reserved,
 	reserved,
 	reserved,
-	16 * 1024 * 1024,	/* preferred */
-	10 * 1024 * 1024	/* minimum: the engine, its caches and a 1 MB stack */
+	6 * 1024 * 1024,	/* preferred */
+	3584 * 1024		/* minimum: fits a 4 MB Plus or Classic */
 };
