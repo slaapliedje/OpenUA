@@ -92,8 +92,24 @@ PLATFORM_SRC := platform/planar.c platform/mulprof.c \
                 platform/vm/dbglog_vm.c \
                 platform/amiga/vdi_stub.c
 CFLAGS += -DFRUA_VM
+else ifeq ($(MACHINE),mac)
+# The Mac 68k itself (ADR-0028): a Retro68 application. openua.code.bin is
+# the linked code; Rez makes OpenUA.bin (MacBinary), OpenUA.dsk (an HFS
+# disk image) and OpenUA.APPL with .rsrc/ and .finf/ for BasiliskII's
+# shared folder.
+include toolchain/m68k-apple-macos.mk
+TARGET       := openua.code.bin
+PLATFORM_SRC := platform/planar.c platform/mulprof.c \
+                platform/mac/display_mac.c \
+                platform/mac/input_mac.c \
+                platform/mac/sound_mac.c \
+                platform/sound_mix.c \
+                platform/mac/sys_mac.c \
+                platform/mac/dbglog_mac.c \
+                platform/mac/mfs_mac.c \
+                platform/amiga/vdi_stub.c
 else
-$(error unknown MACHINE '$(MACHINE)' — use 'falcon', 'amiga', 'amix' or 'vm')
+$(error unknown MACHINE '$(MACHINE)' — use 'falcon', 'amiga', 'amix', 'vm' or 'mac')
 endif
 
 SRCDIRS := src src/engine compat
@@ -791,6 +807,7 @@ clean:
 	    installer/strs_map_dos12.h
 	find src compat platform third_party -name '*.o' -delete 2>/dev/null || true
 	find src compat platform third_party -name '*.d' -delete 2>/dev/null || true
+	$(RM) -r .finf .rsrc OpenUA.APPL OpenUA.bin OpenUA.dsk openua.code.bin openua.code.bin.gdb
 	$(RM) frua frua.prg uainst.prg uainst.ttp uainst_amiga uainst.info frua.info openua openua.vm modman.prg modman_amiga
 	@# The other machine tools too: their rules depend on the sources only, so
 	@# a compiler change (the Amiga's 6.5 -> 16, 2026-11-26) left the old
@@ -1159,6 +1176,16 @@ release-all:
 	$(MAKE) release-amiga
 	$(MAKE) release-amiga-ecs
 	@echo "all releases staged under dist/:" && ls dist/*.zip
+
+# ── The Mac 68k (ADR-0028) ─────────────────────────────────────────────────
+# make MACHINE=mac mac-app -> OpenUA.bin (MacBinary), OpenUA.dsk (an HFS disk
+# image) and OpenUA.APPL with .rsrc/ and .finf/ (BasiliskII's shared folder).
+mac-app: $(TARGET) installer/mac/openua.r
+ifneq ($(MACHINE),mac)
+	$(error mac-app needs MACHINE=mac)
+endif
+	$(REZ) installer/mac/openua.r -I$(REZINC) --copy $(TARGET) \
+	    -o OpenUA.bin -t APPL -c OpUA --cc OpenUA.dsk --cc OpenUA.APPL
 
 # ── Modern hosts (ADR-0027) ────────────────────────────────────────────────
 # make release-modern -> dist/openua-linux-x86_64-$(VERSION).zip and

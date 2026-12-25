@@ -450,7 +450,7 @@ static void probe_once(const char *name)
 #  define PROBE(name) probe_once("stub: " name)
 #elif defined(FRUA_ENGINE_PROBE)
 #  define PROBE(name) dbg_log("stub: " name)
-#elif defined(FRUA_UNIX) || defined(FRUA_VM)
+#elif defined(FRUA_UNIX) || defined(FRUA_VM) || defined(FRUA_MAC)
 /* No interrupt runs the sound under Unix (or in the VM): the port feeds it whenever the
  * engine polls. Every engine function passes here, so a long stretch of
  * engine work (a picture's teardown ran a second with no poll) still
@@ -2178,6 +2178,8 @@ static short jt325(short a8, long *rec, void *ctrl, short type,
 #define PORT_QUIT_PROMPT  "Quit to Workbench?"
 #elif defined(FRUA_UNIX)
 #define PORT_QUIT_PROMPT  "Quit to Unix?"
+#elif defined(FRUA_MAC)
+#define PORT_QUIT_PROMPT  "Quit to the Finder?"
 #else
 #define PORT_QUIT_PROMPT  "Quit to TOS?"
 #endif

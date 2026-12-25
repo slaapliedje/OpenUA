@@ -21,7 +21,7 @@
 /* This is the Falcon/TT (GEMDOS) File Manager backend. The Amiga (dos.library)
  * backend is compat/files_amiga.c; exactly one compiles per MACHINE (ADR-0012).
  * Guarding the whole TU keeps the amiga build from pulling <mint/osbind.h>. */
-#if !defined(FRUA_AMIGA) && !defined(FRUA_UNIX)
+#if !defined(FRUA_AMIGA) && !defined(FRUA_UNIX) && !defined(FRUA_MAC)
 
 #include <stddef.h>             /* NULL                  */
 #include <string.h>             /* strncmp, memset       */
@@ -498,4 +498,4 @@ int files_find_next(char *out, int max)
 	return 1;
 }
 
-#endif /* !FRUA_AMIGA && !FRUA_UNIX */
+#endif /* !FRUA_AMIGA && !FRUA_UNIX && !FRUA_MAC */

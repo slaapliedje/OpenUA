@@ -14,7 +14,7 @@
 
 #include "plat_vdi.h"
 
-#if defined(FRUA_AMIGA) || defined(FRUA_UNIX) || defined(FRUA_VM)
+#if defined(FRUA_AMIGA) || defined(FRUA_UNIX) || defined(FRUA_VM) || defined(FRUA_MAC)
 
 int plat_vdi_gdos_present(void)
 {
@@ -69,4 +69,4 @@ void plat_vdi_meta_filename(short handle, const char *path)
 	(void)handle; (void)path;
 }
 
-#endif /* FRUA_AMIGA || FRUA_UNIX || FRUA_VM */
+#endif /* FRUA_AMIGA || FRUA_UNIX || FRUA_VM || FRUA_MAC */
