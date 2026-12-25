@@ -2324,3 +2324,43 @@ ADRs. Players still supply their own FRUA and Gold Box data.
 **First milestone.** The host boots the guest to FRUA's main menu on Linux,
 drawn and answering keys; then HEIRS plays; then sound; then the macOS
 (ARM64) and Windows builds.
+
+## ADR-0028 — The engine goes back to the Mac 68k as one more machine
+
+**Status:** Proposed (2026-12-25).
+
+**Context.** The engine started as the Mac 68k release's code (ADR-0001)
+and has since grown what the Mac never had: the Gold Box games from their
+own files (ADR-0023), rulesets (ADR-0026), the Amiga art, many fixes.
+Bringing that back to the Mac is wanted for its players, and it is also the
+strongest test of the shim: on a real Mac every Toolbox assumption the shim
+made can be compared with the real Toolbox. Retro68 (GCC 16, the Multiversal
+Interfaces) builds classic Mac applications here, and BasiliskII runs
+System 7.5.3 on a IIci ROM with a host folder as a volume (extfs).
+
+**Decision.**
+- `MACHINE=mac` builds an ordinary 68k Mac application with Retro68. The
+  engine and the shim (compat/) are unchanged: the shim keeps drawing into
+  its own 256-colour chunky surface and keeps reading frua.rsc (ADR-0007),
+  so the Mac is a machine like the others, not a special case.
+- A Mac backend under `platform/mac/` does what the HAL asks with the real
+  Toolbox: the frame goes to a window through an 8-bit offscreen pixmap and
+  CopyBits (doubled), input comes from WaitNextEvent, time from TickCount,
+  sound (later) from the Sound Manager. Files are `compat/files_mac.c` over
+  the File Manager; the engine's paths are already Mac paths.
+- Only `platform/mac/` and `compat/files_mac.c` include Apple's headers;
+  engine and shim code never do, so the shim's Toolbox names (FSOpen,
+  NewPtr, ...) and the real ones never meet in one file.
+- First the colour Mac (68020+, System 7, 256 colours); the 68000
+  black-and-white Mac (`CPU68K=68000`, System 6.0.7, Mini vMac) after.
+- Later, where it pays, a backend may hand work to the real Toolbox
+  (the real Resource Manager, a palette through the Palette Manager);
+  each such step is held to the shim's behaviour first.
+
+**Consequences.** One engine serves the Mac as it serves the Atari, Amiga
+and the modern hosts, and a Mac player gets every fix. Testing needs
+BasiliskII (colour) and Mini vMac (68000, B&W); the Mac's legacy Sound
+Driver that FRUA used is not what the port will use. DOS gets its own ADR.
+
+**First milestone.** The application boots to FRUA's main menu in
+BasiliskII, drawn and answering keys.
