@@ -271,9 +271,15 @@ void plat_sound_stop(void)
 	mix_effect_stop();
 }
 
+/* The engine waits for an effect by spinning on this (l7ee0), and the
+ * mixer moves only when something polls: so the wait polls, or an effect
+ * longer than the lead never ends. */
 int plat_sound_playing(void)
 {
-	return s_fd >= 0 ? mix_effect_playing() : 0;
+	if (!(s_fd >= 0))
+		return 0;
+	unix_vbl_poll();
+	return mix_effect_playing();
 }
 
 int plat_sound_synth_start(const void *ftsoundrec)
