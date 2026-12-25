@@ -2364,3 +2364,46 @@ Driver that FRUA used is not what the port will use. DOS gets its own ADR.
 
 **First milestone.** The application boots to FRUA's main menu in
 BasiliskII, drawn and answering keys.
+
+## ADR-0029 — DOS runs the 68k engine in an embedded CPU core first
+
+**Status:** Proposed (2026-12-25).
+
+**Context.** FRUA's most common release was DOS (ADR-0017 already reads
+its data), and DOS players should get the engine's work as the Atari,
+Amiga, Mac (ADR-0028) and modern-host (ADR-0027) players do. A native
+DOS build is the hard route: the engine is lifted 68k code that reads its
+A5 world with native loads from a buffer holding the Mac's big-endian
+DATA bytes (`g_a5_word`, `g_a5_long` in data_pool_replay.h), reads single
+bytes out of word and long slots, and keeps 32-bit pointers in those
+slots (boot.c alone casts through `uintptr_t` some 4,000 times). On a
+little-endian 386 every such access is a byte-order question. The modern
+hosts answered the same problem with a 68k core (Musashi) running the
+unchanged guest `openua.vm`; DJGPP gives DOS a 32-bit flat C compiler
+for that host, and VGA mode 13h is exactly the engine's frame: 320x200,
+256 colours, chunky.
+
+**Decision.**
+- DOS first gets a uavm of its own: the host/ program built with DJGPP
+  (386+ protected mode, CWSDPMI), running the same `openua.vm` as every
+  modern host. The trap #15 calls (screen, input, clock, log, sound) get
+  a DOS side: the frame and palette to mode 13h (no doubling, no
+  conversion), keys from the keyboard interrupt as Atari scancodes, the
+  mouse from INT 33h, the clock from the PIT, sound from the guest mixer
+  to a Sound Blaster by DMA. GEMDOS file calls go to DOS files, whose
+  8.3 names are what the engine already asks for.
+- A native little-endian build stays the long-term route for DOS and the
+  modern hosts alike, a module at a time, as ADR-0027 says; the newer
+  modules (ecl.c, the Gold Box readers, the rules loaders) already build
+  and pass their tests on a little-endian host.
+- The DOS host keeps host/'s own rule: no engine or shim code in it.
+
+**Consequences.** One guest binary for DOS too, and a DOS player gets every
+fix the day the others do. The cost is speed: an interpreted 68020 needs a
+fast PC, probably a Pentium where FRUA itself ran on a 386; how fast is
+measured in DOSBox and on real hardware before anything ships. A 386 or
+486 is served only by the native build, if that ever lands.
+
+**First milestone.** uavm built with DJGPP boots `openua.vm` to FRUA's main
+menu in DOSBox in mode 13h and answers keys; then its speed on a cycle-
+limited DOSBox, to say what PC it needs.
