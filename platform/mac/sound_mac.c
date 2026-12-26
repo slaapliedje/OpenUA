@@ -173,15 +173,22 @@ void mac_vbl_poll(void)
 	s_in_vbl = 0;
 }
 
-/* From every engine function (boot.c's PROBE): every 256th call, a poll,
- * so a long stretch of engine work still feeds the channel. */
+/* From every engine function (boot.c's PROBE): a poll once a tick, so a
+ * long stretch of engine work still feeds the channel. By the clock, not
+ * by a count of calls: a title picture is drawn by few, long calls, and
+ * every 256th call left the VM's sound unfed for most of a second there
+ * (platform/vm/sound_vm.c). Ticks is a low-memory word, so the test costs
+ * no trap. */
 void plat_probe_poll(const char *name)
 {
-	static unsigned n;
+	static unsigned long last;
+	unsigned long now = LMGetTicks();
 
 	(void)name;
-	if ((++n & 255) == 0)
+	if (now != last) {
+		last = now;
 		mac_vbl_poll();
+	}
 }
 
 int plat_sound_init(void)
