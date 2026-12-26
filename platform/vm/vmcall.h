@@ -36,7 +36,10 @@ enum {
 	VM_MEM_FREE,		/* () -> largest free block in bytes                */
 	VM_AUDIO_OPEN,		/* (rate, channels) -> the rate opened, 0 no sound  */
 	VM_AUDIO_WRITE,		/* (s8 frames, bytes)              queue them       */
-	VM_AUDIO_QUEUED		/* () -> bytes queued and not yet played            */
+	VM_AUDIO_QUEUED,	/* () -> bytes queued and not yet played            */
+	VM_MIDI_OPEN,		/* () -> 1 a MIDI port is there (a timed stream)    */
+	VM_MIDI_WRITE,		/* (bytes, n) -> bytes taken; 0xF9 n = wait n ms    */
+	VM_MIDI_DISCARD		/* ()  drop what is not yet sent                    */
 };
 
 static inline long vmcall(long fn, long a, long b, long c, long d)

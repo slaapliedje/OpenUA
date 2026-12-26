@@ -27,7 +27,8 @@ enum {
 	VM_TICKS, VM_KB_POLL, VM_KB_AVAIL, VM_KB_SHIFT, VM_MOUSE_POS,
 	VM_MOUSE_BTN, VM_MOUSE_TAKE, VM_DATETIME, VM_ALERT, VM_MS,
 	VM_INPUT_INIT, VM_DISPLAY_SHUTDOWN, VM_MEM_FREE,
-	VM_AUDIO_OPEN, VM_AUDIO_WRITE, VM_AUDIO_QUEUED
+	VM_AUDIO_OPEN, VM_AUDIO_WRITE, VM_AUDIO_QUEUED,
+	VM_MIDI_OPEN, VM_MIDI_WRITE, VM_MIDI_DISCARD
 };
 
 /* audio.c */
@@ -38,6 +39,15 @@ void audio_close(void);
 void audio_poll(void);		/* DOS: keeps the card's loop in step */
 void audio_stats(FILE *f);	/* DOS: UAVM_STATS */
 void audio_stall_sample(uint32_t pc);	/* DOS: UAVM_STALLPC */
+
+/* the MIDI port (midi.c) */
+long midi_open(void);
+long midi_write(uint32_t guest, uint32_t n);
+void midi_discard(void);
+void midi_pump(void);		/* send what is due: call often */
+int  midi_busy(void);		/* something waits to be sent */
+void midi_close(void);
+void midi_stats(FILE *f);
 
 /* guest memory */
 extern uint8_t  *g_ram;

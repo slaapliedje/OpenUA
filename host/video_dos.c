@@ -408,6 +408,7 @@ void input_pump(void)
 	static uint32_t last_in;
 	uint32_t now = host_ms();
 
+	midi_pump();
 	scripted(now);
 	/* the keyboard and the mouse every few ms, not on every call: each is
 	 * a BIOS call (audio_poll keeps its own 2 ms) */

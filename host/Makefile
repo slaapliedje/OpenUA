@@ -33,7 +33,7 @@ CC         := x86_64-w64-mingw32-gcc
 SDL2_MINGW ?= $(HOME)/dev/toolchains/sdl2-mingw/SDL2-2.32.10/x86_64-w64-mingw32
 SDL_CFLAGS := -I$(SDL2_MINGW)/include/SDL2 -Dmain=SDL_main
 SDL_LIBS   := -L$(SDL2_MINGW)/lib -lmingw32 -lSDL2main -lSDL2 -mwindows \
-              -static-libgcc
+              -lwinmm -static-libgcc
 B          := build-win64
 EXE        := uavm.exe
 else
@@ -62,7 +62,7 @@ HOSTOBJ := $(B)/video_dos.o $(B)/audio_dos.o
 else
 HOSTOBJ := $(B)/video.o $(B)/audio.o
 endif
-OBJ := $(B)/uavm.o $(B)/gemdos.o $(HOSTOBJ) \
+OBJ := $(B)/uavm.o $(B)/gemdos.o $(B)/midi.o $(HOSTOBJ) \
        $(B)/m68kcpu.o $(B)/m68kops.o $(B)/m68kdasm.o $(B)/softfloat.o
 
 $(EXE): $(OBJ)

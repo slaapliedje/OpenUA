@@ -113,6 +113,7 @@ void vm_vbl_poll(void)
 			run_seq();
 	}
 	(void)refill();			/* a voice the task just started */
+	plat_midi_vbl(*(volatile unsigned long *)0x4ba);	/* MIDI music */
 	s_in_vbl = 0;
 }
 
@@ -139,6 +140,7 @@ int plat_sound_init(void)
 	long hz;
 
 	s_vbl_tick = s_seq_tick = ticks_now();
+	(void)plat_midi_init();		/* sound.cfg: music=midi */
 	hz = vmcall2(VM_AUDIO_OPEN, RATE, 2);
 	if (hz <= 0)
 		return 1;			/* no sound: the shim continues silent */
@@ -151,6 +153,7 @@ int plat_sound_init(void)
 
 void plat_sound_shutdown(void)
 {
+	plat_midi_shutdown();		/* notes off, sent to the port */
 	s_vbl_hook = NULL;
 	mix_set_record(NULL);
 	mix_effect_stop();
@@ -213,16 +216,5 @@ void plat_sound_set_vbl_hook(void (*fn)(void))
 {
 	s_vbl_hook = fn;
 }
-
-/* No MIDI port. */
-int  plat_midi_init(void) { return 0; }
-int  plat_midi_enabled(void) { return 0; }
-int  plat_midi_song(const unsigned char *xmi, long len) { (void)xmi; (void)len; return 0; }
-void plat_midi_stop(void) { }
-void plat_midi_mute(int muted) { (void)muted; }
-int  plat_midi_playing(void) { return 0; }
-void plat_midi_vbl(unsigned long hz200) { (void)hz200; }
-void plat_midi_poll(void) { }
-void plat_midi_shutdown(void) { }
 
 #endif /* FRUA_VM */

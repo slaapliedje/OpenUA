@@ -346,6 +346,7 @@ void input_pump(void)
 	SDL_Event e;
 	uint32_t now = host_ms();
 
+	midi_pump();
 	scripted_keys(now);
 
 	if (s_win == NULL || now == s_last_pump)
@@ -363,6 +364,8 @@ void host_idle_until(uint32_t ms)
 	int32_t wait = (int32_t)(ms - host_ms());
 
 	video_flush(1);
+	if (midi_busy() && wait > 2)
+		wait = 2;		/* the MIDI port keeps its time */
 	if (s_win == NULL) {
 		if (wait > 0)
 			SDL_Delay((uint32_t)wait);

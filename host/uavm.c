@@ -343,6 +343,7 @@ static void vm_stats(void)
 	fprintf(f, "at %u ms, pc %08x\n", (unsigned)host_ms(), (unsigned)reg(M68K_REG_PC));
 	audio_stats(f);
 #endif
+	midi_stats(f);
 	fprintf(f, "uavm: %lu million 68k cycles in %u ms, %u ms of it idle\n",
 	        (unsigned long)(s_cycles / 1000000u), (unsigned)host_ms(), (unsigned)s_idle_ms);
 	if (s_busy_ms > 0)
@@ -456,6 +457,13 @@ static int32_t vm_call(void)
 		return 0;
 	case VM_AUDIO_QUEUED:
 		return audio_queued();
+	case VM_MIDI_OPEN:
+		return midi_open();
+	case VM_MIDI_WRITE:
+		return midi_write(a, b);
+	case VM_MIDI_DISCARD:
+		midi_discard();
+		return 0;
 	default:
 		fprintf(stderr, "uavm: unknown VM call %u\n", fn);
 		return -1;
@@ -468,6 +476,8 @@ int uavm_trap(int t)
 {
 	uint32_t sp = reg(M68K_REG_A7);
 	int32_t r;
+
+	midi_pump();
 
 	switch (t) {
 	case 1:
@@ -759,6 +769,7 @@ int main(int argc, char **argv)
 		s_in_slice = 1;
 		cyc = m68k_execute(200000);
 		s_in_slice = 0;
+		midi_pump();
 #ifdef __DOS__
 		audio_stall_sample(reg(M68K_REG_PC));
 #endif
@@ -770,6 +781,7 @@ int main(int argc, char **argv)
 		video_flush(0);
 		input_pump();
 	}
+	midi_close();
 	video_flush(1);
 	if (s_log != NULL)
 		fclose(s_log);

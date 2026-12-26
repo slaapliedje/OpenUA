@@ -355,7 +355,14 @@ file) in the autoexec. xdotool clicks must be XTest (`xdotool click`,
 not `--window`, which SDL ignores). UAVM_STATS prints the busy speed:
 about 25 million 68k cycles a second at DOSBox max here, 9.7 million at
 300,000 cycles. FRUA's title screens wait for a key: a scripted key sent
-before the menu is spent on them.
+before the menu is spent on them. MIDI music (the DOS game's RODQ*.XMI,
+sound.cfg `music=midi midi=mt32|gm` in the game folder, as on the
+Atari): the guest's midi_seq.c sends a timed stream (0xF9 n = wait n ms,
+a second ahead) through VM_MIDI_WRITE, and host/midi.c sends each byte
+when due: an MPU-401 in UART mode on DOS (BLASTER's P, or UAVM_MPU),
+winmm on Windows, UAVM_MIDI=path elsewhere; UAVM_MIDILOG=file logs
+"ms byte" to check the timing against the score. DOSBox-X's MPU-401
+(mpu401=uart or intelligent, mididevice=none) is enough for that.
 
 ## The Mac 68k (ADR-0028)
 

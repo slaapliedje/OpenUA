@@ -577,6 +577,7 @@ int32_t gemdos_call(uint32_t sp)
 				got = (uint32_t)fread(g_ram + b + done, 1, k, f);
 				done += got;
 				audio_poll();
+				midi_pump();
 				if (got < k)
 					break;
 			}
