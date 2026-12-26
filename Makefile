@@ -1167,7 +1167,10 @@ release-ste:
 	$(MAKE) installer
 	$(MAKE) CPU68K=68000 NOEMBED=1 EXTRA_CFLAGS='-DFRUA_RELEASE -DFRUA_PLANAR -DFRUA_VERSION=\"$(VERSION)\"'
 	$(MAKE) CPU68K=68000 strip-target
-	$(call PKG_DIST,openua-atari-st-$(VERSION),frua.prg,Atari ST/STE 16-colour,Needs: an ST or STE (or Mega ST/STE) with 2MB and TOS 2.06 or EmuTOS. ST-low 16-colour native bitplanes. This 68000 build also runs on the TT and Falcon (they pick their own higher-colour backend) so it is the run-on-anything Atari binary.)
+	# Gate: this binary on a mono monitor (ST High), menu and walk, in
+	# Hatari; skips (passes) without Hatari or the game data.
+	FRUA_ST_PRG=frua.prg $(PYTEST) tests/test_st_mono.py -q -m slow
+	$(call PKG_DIST,openua-atari-st-$(VERSION),frua.prg,Atari ST/STE 16-colour,Needs: an ST or STE (or Mega ST/STE) with 2MB and TOS 2.06 or EmuTOS. ST-low 16-colour native bitplanes; on a mono monitor (SM124) it plays in ST High, dithered. This 68000 build also runs on the TT and Falcon (they pick their own higher-colour backend) so it is the run-on-anything Atari binary.)
 
 release-all:
 	$(RM) -r dist
