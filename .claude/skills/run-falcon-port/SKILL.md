@@ -408,11 +408,14 @@ configuration looks like an ordinary boot, not a hang.
 
 ```bash
 make test        # host-side pytest over tools/ (fast; 129 passed, 1 skipped here)
-make test-slow   # boots frua.prg in Hatari + asserts the frame renders (~12s; needs DISPLAY)
+make test-slow   # the Hatari boots: Falcon menu, autoload, ST mono, BWMODE mono (~3 min)
 ```
 
-`make test-slow` needs `DISPLAY` — under headless, run it after the driver has
-brought up Xvfb, e.g. `DISPLAY=:99 make test-slow`.
+`make test-slow` needs no display: every slow test boots through
+`tests/hatari_boot.py`, a Hatari of its own on SDL's dummy video, killed by
+PID, on a private symlinked tree, with Hatari's own screenshot over its
+command FIFO. New Hatari tests should use it, not this driver (which kills
+every Hatari on the machine).
 
 ## Gotchas
 

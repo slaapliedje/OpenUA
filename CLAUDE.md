@@ -201,6 +201,7 @@ make FPU=1        # FPU-required TT030 variant
 make CPU68K=68000 # bare-68000 ST/STE build — NATIVE PLANAR (see below)
 make run          # boot in Hatari (Falcon mode)
 make test         # host-side pytest suite over tools/ (tests/, synthetic data)
+make test-slow    # the Hatari boots (tests/hatari_boot.py: own PID, headless)
 ```
 
 `CPU68K=68000` implies **`-DFRUA_PLANAR`** (ADR-0016): the low-end bitplane
