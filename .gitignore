@@ -58,6 +58,8 @@ host/uavm
 host/build/
 host/build-win64/
 host/uavm.exe
+host/UAVM.EXE
+host/build-dos/
 .machine
 uainst.ttp
 uainst_amiga

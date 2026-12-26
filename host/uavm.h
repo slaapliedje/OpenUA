@@ -14,7 +14,7 @@
 #include <stdio.h>
 
 /* Windows (MinGW-w64): what POSIX spells otherwise */
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__DOS__)
 #include <stdlib.h>
 #include <direct.h>
 #define realpath(p, r)	_fullpath((r), (p), 0)

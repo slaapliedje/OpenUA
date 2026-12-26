@@ -14,7 +14,21 @@
 HOSTCC  ?= cc                 # m68kmake runs at build time, on this machine
 MUSASHI := ../third_party/musashi
 
-ifeq ($(WIN64),1)
+#   make -C host DOS=1      -> host/UAVM.EXE (Open Watcom, 32-bit DOS under
+#                             DOS/32A, ADR-0029; WATCOM names the toolchain)
+
+ifeq ($(DOS),1)
+WATCOM     ?= $(HOME)/dev/toolchains/watcom
+export WATCOM
+export INCLUDE := $(WATCOM)/h
+export PATH    := $(WATCOM)/binl64:$(PATH)
+CC         := owcc
+SDL_CFLAGS :=
+SDL_LIBS   :=
+B          := build-dos
+EXE        := UAVM.EXE
+CFLAGS     := -bdos32a -O2 -std=c99 -fno-stack-check -mstack-size=262144
+else ifeq ($(WIN64),1)
 CC         := x86_64-w64-mingw32-gcc
 SDL2_MINGW ?= $(HOME)/dev/toolchains/sdl2-mingw/SDL2-2.32.10/x86_64-w64-mingw32
 SDL_CFLAGS := -I$(SDL2_MINGW)/include/SDL2 -Dmain=SDL_main
@@ -37,12 +51,21 @@ MUSASHI_DEFS := -DM68K_TRAP_HAS_CALLBACK=M68K_OPT_SPECIFY_HANDLER \
                 -DM68K_EMULATE_040=M68K_OPT_OFF
 
 CFLAGS  ?= -O2 -g
+ifeq ($(DOS),1)
+CFLAGS  += -I$(MUSASHI) -I$(B) -I. -Wc,-fi=uavm_dos.h
+else
 CFLAGS  += -Wall -I$(MUSASHI) -I$(B) $(MUSASHI_DEFS) -include uavm_cb.h
-OBJ := $(B)/uavm.o $(B)/gemdos.o $(B)/video.o $(B)/audio.o \
+endif
+ifeq ($(DOS),1)
+HOSTOBJ := $(B)/video_dos.o $(B)/audio_dos.o
+else
+HOSTOBJ := $(B)/video.o $(B)/audio.o
+endif
+OBJ := $(B)/uavm.o $(B)/gemdos.o $(HOSTOBJ) \
        $(B)/m68kcpu.o $(B)/m68kops.o $(B)/m68kdasm.o $(B)/softfloat.o
 
 $(EXE): $(OBJ)
-	$(CC) -o $@ $(OBJ) $(SDL_LIBS) -lm
+	$(CC) $(if $(filter 1,$(DOS)),-bdos32a -mstack-size=262144,) -o $@ $(OBJ) $(SDL_LIBS) $(if $(filter 1,$(DOS)),,-lm)
 
 $(B):
 	mkdir -p $(B)
@@ -66,6 +89,6 @@ $(B)/%.o: %.c uavm.h $(B)/m68kops.h
 	$(CC) $(CFLAGS) $(SDL_CFLAGS) -c -o $@ $<
 
 clean:
-	rm -rf build build-win64 uavm uavm.exe
+	rm -rf build build-win64 build-dos uavm uavm.exe UAVM.EXE
 
 .PHONY: clean

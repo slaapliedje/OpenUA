@@ -22,9 +22,11 @@
 #include <time.h>
 #include <signal.h>
 #include <unistd.h>
+#ifndef __DOS__
 #include <sys/time.h>
 
 #include <SDL.h>
+#endif
 
 #include "m68k.h"
 #include "uavm.h"
@@ -48,6 +50,7 @@ static int s_exit_code;
 
 /* --- the clock ------------------------------------------------------------- */
 
+#ifndef __DOS__			/* DOS: the PIT, in video_dos.c */
 static struct timeval s_t0;
 
 uint32_t host_ms(void)
@@ -57,6 +60,7 @@ uint32_t host_ms(void)
 	gettimeofday(&t, NULL);
 	return (uint32_t)((t.tv_sec - s_t0.tv_sec) * 1000 + (t.tv_usec - s_t0.tv_usec) / 1000);
 }
+#endif
 
 /* --- logging ----------------------------------------------------------------- */
 
@@ -307,17 +311,34 @@ static int32_t xbios_call(uint32_t sp)
 static uint32_t s_spin_tick, s_spin_n;
 
 static unsigned long s_vmcount[32];
+static uint64_t s_cycles;		/* 68k cycles run, for UAVM_STATS */
 
-#ifdef SIGUSR1
+#if defined(SIGUSR1) || defined(__DOS__)
+#ifdef __DOS__
+void vm_stats(void)		/* video_dos.c calls it with each UAVM_SHOTS shot */
+#else
 static void vm_stats(void)
+#endif
 {
+	FILE *f = stderr;
 	int i;
 
 	if (getenv("UAVM_STATS") == NULL)
 		return;
+#ifdef __DOS__
+	/* DOS's shell cannot redirect stderr */
+	if ((f = fopen("UAVMSTAT.TXT", "a")) == NULL)
+		return;
+	fprintf(f, "at %u ms, pc %08x\n", (unsigned)host_ms(), (unsigned)reg(M68K_REG_PC));
+#endif
+	fprintf(f, "uavm: %lu million 68k cycles in %u ms\n",
+	        (unsigned long)(s_cycles / 1000000u), (unsigned)host_ms());
 	for (i = 0; i < 32; i++)
 		if (s_vmcount[i])
-			fprintf(stderr, "uavm: vm call %2d x %lu\n", i, s_vmcount[i]);
+			fprintf(f, "uavm: vm call %2d x %lu\n", i, s_vmcount[i]);
+#ifdef __DOS__
+	fclose(f);
+#endif
 }
 #endif
 
@@ -634,8 +655,25 @@ int main(int argc, char **argv)
 		/* started with nothing (a double-click): the folder uavm is in is
 		 * the game folder, and openua.vm is beside it, as frua.prg is in
 		 * the game folder on the Atari */
-		char *base = SDL_GetBasePath();
 		static char vm[4096];
+#ifdef __DOS__
+		/* the folder of the program's own path */
+		static char dir[4096];
+		char *base = dir, *cut;
+
+		snprintf(dir, sizeof dir, "%s", argv[0]);
+		cut = strrchr(dir, '\\');
+		if (cut == NULL || strrchr(dir, '/') > cut)
+			cut = strrchr(dir, '/');
+		if (cut == NULL)
+			cut = strrchr(dir, ':');
+		if (cut != NULL)
+			cut[1] = 0;
+		else
+			strcpy(dir, ".\\");
+#else
+		char *base = SDL_GetBasePath();
+#endif
 
 		if (base == NULL)
 			usage();
@@ -649,7 +687,16 @@ int main(int argc, char **argv)
 	if (g_ram_size < (4u << 20) || g_ram_size > (512u << 20))
 		usage();
 	s_log_stderr = getenv("UAVM_LOG") != NULL;
+#ifdef __DOS__
+	/* the DOS shell cannot redirect stderr, and mode 13h hides it */
+	if (getenv("UAVM_ERRFILE") != NULL)
+		(void)freopen(getenv("UAVM_ERRFILE"), "w", stderr);
+#endif
+#ifndef __DOS__
 	gettimeofday(&s_t0, NULL);
+#else
+	(void)host_ms();		/* starts the clock */
+#endif
 	g_ram = calloc(g_ram_size, 1);
 	if (g_ram == NULL) {
 		fprintf(stderr, "uavm: no memory\n");
@@ -686,7 +733,7 @@ int main(int argc, char **argv)
 #endif
 
 	while (!g_quit) {
-		m68k_execute(200000);
+		s_cycles += (uint64_t)m68k_execute(200000);
 		video_flush(0);
 		input_pump();
 	}
