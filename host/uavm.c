@@ -312,6 +312,9 @@ static uint32_t s_spin_tick, s_spin_n;
 
 static unsigned long s_vmcount[32];
 static uint64_t s_cycles;		/* 68k cycles run, for UAVM_STATS */
+static uint32_t s_idle_ms;		/* of which waiting for the next tick */
+static uint64_t s_busy_cycles;		/* in slices that never waited ... */
+static uint32_t s_busy_ms;		/* ... and the time they took */
 
 #if defined(SIGUSR1) || defined(__DOS__)
 #ifdef __DOS__
@@ -331,8 +334,12 @@ static void vm_stats(void)
 		return;
 	fprintf(f, "at %u ms, pc %08x\n", (unsigned)host_ms(), (unsigned)reg(M68K_REG_PC));
 #endif
-	fprintf(f, "uavm: %lu million 68k cycles in %u ms\n",
-	        (unsigned long)(s_cycles / 1000000u), (unsigned)host_ms());
+	fprintf(f, "uavm: %lu million 68k cycles in %u ms, %u ms of it idle\n",
+	        (unsigned long)(s_cycles / 1000000u), (unsigned)host_ms(), (unsigned)s_idle_ms);
+	if (s_busy_ms > 0)
+		fprintf(f, "uavm: busy, %lu thousand 68k cycles a second (%lu million in %u ms)\n",
+		        (unsigned long)(s_busy_cycles / s_busy_ms),
+		        (unsigned long)(s_busy_cycles / 1000000u), (unsigned)s_busy_ms);
 	for (i = 0; i < 32; i++)
 		if (s_vmcount[i])
 			fprintf(f, "uavm: vm call %2d x %lu\n", i, s_vmcount[i]);
@@ -387,6 +394,7 @@ static int32_t vm_call(void)
 		} else if (++s_spin_n >= 3) {
 			s_spin_n = 0;
 			host_idle_until((tick + 1) * 1000 / 60 + 1);
+			s_idle_ms += host_ms() - ms;
 			ms = host_ms();
 			tick = ms * 60 / 1000;
 		}
@@ -733,7 +741,14 @@ int main(int argc, char **argv)
 #endif
 
 	while (!g_quit) {
-		s_cycles += (uint64_t)m68k_execute(200000);
+		uint32_t t0 = host_ms(), idle0 = s_idle_ms;
+		int cyc = m68k_execute(200000);
+
+		s_cycles += (uint64_t)cyc;
+		if (s_idle_ms == idle0) {	/* a slice that never waited */
+			s_busy_cycles += (uint64_t)cyc;
+			s_busy_ms += host_ms() - t0;
+		}
 		video_flush(0);
 		input_pump();
 	}
