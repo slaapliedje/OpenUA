@@ -340,8 +340,14 @@ macOS ARM64; it has never PLAYED on a Mac. F12 is the screenshot key.
 `DOS32A.EXE UAVM.EXE` (dos32a.exe from Watcom's binw) beside the game
 data and openua.vm. host/video_dos.c replaces SDL: mode 13h is the
 engine's frame, keys from the BIOS (set-1 scancodes are the ST's), the
-mouse from INT 33h, the clock from the BIOS tick plus the PIT. No sound
-yet. Watcom has no -include or function-like -D: Musashi's settings come
+mouse from INT 33h, the clock from the BIOS tick plus the PIT. Sound
+is a Sound Blaster by BLASTER (host/audio_dos.c): an auto-init DMA loop
+filled from the main loop, its position read from the 8237's count, the
+card's IRQ masked (no handler); DSP 4 plays the guest's signed 8-bit
+stereo at 25033 Hz, older DSPs a mono mix near 22 kHz. In DOSBox-X turn
+its MIDI off ([midi] mpu401=none, mididevice=none), or its fluidsynth
+opens the real audio device; SDL_AUDIODRIVER=disk records DOSBox's
+output (S16 stereo 44100, only part of the run). Watcom has no -include or function-like -D: Musashi's settings come
 from host/uavm_dos.h through -fi. Test in DOSBox-X on a private Xvfb
 (cputype pentium: an -march=i686 build does not start): UAVM_KEYS,
 UAVM_SHOTS=ms,... (SHOTn.PPM), UAVM_QUIT=ms and UAVM_ERRFILE (stderr to a
