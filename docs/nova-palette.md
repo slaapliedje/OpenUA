@@ -99,3 +99,16 @@ in, so it was removed as noise. The unconditional re-stamp is the mechanism.
 | `novalut=off` | disable the direct LUT path (back to `vs_color` only) |
 | `novalut=4mb` | 4MB card — LUT at `base + 0x3FF000` |
 | `nova=force` | run the Nova probe even when `_VDO` says Falcon (emulators) |
+
+## 2026-12-26: pen 255 is slot 15
+
+The tos-x64 session measured TOS/x86's VDI at 256 colours (v_bar in each
+pen, then v_get_pixel): pens 0..15 give pixels 0,255,1,2,4,6,3,5,7,8,9,
+10,12,14,11,13, pens 16..254 themselves, pen 255 gives 15. So slot 15 was
+never unreachable: pen 1 and pen 255 trade partners at 256 colours. The
+palette path left slot 15 out of the pen writes (reaching it only through
+the ATW800/2's LUT) and sent art colour 255 to pen 255, which is slot 15:
+on any VDI without that LUT the hotkey letters wore colour 255 (magenta).
+`nova_pen_of` now sends slot 15 to pen 255 and slot 255 to pen 1. Not yet
+re-measured on the ATW800/2 itself; its LUT is still written after the
+pens, as before.

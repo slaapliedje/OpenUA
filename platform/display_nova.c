@@ -287,8 +287,9 @@ static int nova_init(short want_w, short want_h)
 	dbg_log_screen_owned();
 
 	/* Bind the card's hardware LUT (index == slot, RGB565) now that s_vram is
-	 * known — the palette path prefers it over VDI pens, which cannot reach
-	 * slot 15 on a 256-colour device. Verified by read-back; falls back silently. */
+	 * known — the palette path writes it after the VDI pens (nova_pen_of),
+	 * whose writes the VDI re-emits over ours. Verified by read-back; falls
+	 * back silently. */
 	nova_lut_bind();
 
 #ifdef FRUA_NOVA_PALTEST
@@ -421,7 +422,7 @@ static void nova_present(void)
 	/* Re-assert the palette once per full present. The engine writes the UI
 	 * colours once and expects them to stay; anything else on the machine that
 	 * re-emits the card's LUT (the VDI keeps its own CLUT shadow up to date and
-	 * we can no longer mirror slot 15 to it — pen 1 addresses slot 255, not 15)
+	 * a vs_color batch re-emits its table over the slots we set)
 	 * would otherwise leave the hotkey letters wrong until the next palette
 	 * install. 256 word writes against a 512,000-byte present is free. */
 	nova_lut_assert();
@@ -498,21 +499,38 @@ static void nova_present(void)
 static const unsigned char nova_hw_inverse[16] =
 	{ 0, 2, 3, 6, 4, 7, 5, 8, 9, 10, 11, 14, 12, 15, 13, 1 };
 
-/* --- the slot-15 (UI white) problem, and the video.cfg knob that settles it ---
+/* The pen whose hardware slot is framebuffer index idx, on the 8-plane
+ * screen this backend always runs (it refuses any other). The 16-colour
+ * table above is right for slots 0..14, but at 256 colours VDI's two
+ * black-and-white pens trade partners: pen 1 is slot 255 and PEN 255 IS
+ * SLOT 15. Measured by the tos-x64 session on TOS/x86's VDI (v_bar in
+ * each pen, then v_get_pixel: pens 0..15 -> 0,255,1,2,4,6,3,5,7,8,9,10,
+ * 12,14,11,13, pens 16..254 -> themselves, pen 255 -> 15), and it is the
+ * other half of the ATW800/2 reading below (pen 1 put the white on 255).
+ * Sending art colour 255 to pen 255 painted it on slot 15, the hotkey
+ * letters: the magenta ones. */
+static short nova_pen_of(short idx)
+{
+	if (idx == 15)
+		return 255;
+	if (idx == 255)
+		return 1;
+	if (idx >= 0 && idx < 16)
+		return (short)nova_hw_inverse[idx];
+	return idx;
+}
+
+/* --- the slot-15 (UI white) problem ---
  *
- * MEASURED ON THE CARD: framebuffer slot 15 (the UI white — the hotkey letter on
- * an UNPRESSED button) is unreachable through vs_color. nova_hw_inverse is the
- * standard 16-COLOUR VDI pen->register table, in which register 15 is reached by
- * PEN 1; but pen 1 is VDI's BLACK, and on a 256-COLOUR device black is index
- * ncolors-1 = 255. Every white we wrote landed on slot 255 — leaving the letter
- * wrong AND clobbering a live art colour. Slot 11 (pen 14) works, which is why
- * PRESSED buttons showed their cyan correctly. PALTEST had validated pens 2/3/6
- * (-> slots 1/2/3) and never pen 1, so the gap survived.
- *
- * The fix is to stop using pens for this at all — see the hardware LUT below.
- * Slot 15 is simply never sent to vs_color now, which also ends the slot-255
- * corruption. docs/nova-palette.md has the full account.
- */
+ * MEASURED ON THE CARD (2026-08): writing slot 15 through pen 1, the
+ * 16-colour table's pen, put the white on slot 255: at 256 colours pen 1
+ * is VDI's black, index ncolors-1. The slot was then left out of the pen
+ * writes and reached through the hardware LUT only, which a card without
+ * the LUT (any Nova but the ATW800/2's Seurat, TOS/x86's VDI) never got:
+ * its hotkey letters took art colour 255, which pen 255 had put on slot 15.
+ * Pen 255 IS slot 15 (nova_pen_of, measured on TOS/x86 2026-12-26); the
+ * ATW800/2 itself is not re-measured with it. docs/nova-palette.md has the
+ * card's account. */
 
 /* --- read back the card's HARDWARE LUT (ATW800/2 Programmer's Manual) --------
  *
@@ -988,8 +1006,7 @@ static void nova_set_palette(const dsp_color_t *c, short first, short count)
 					 * (the char-gen page), the values are fine and the mapping
 					 * / write-timing is the bug. */
 					dbg_file_num("paltrace:     -> vs_color pen ",
-					             (long)((idx >= 0 && idx < 16)
-					                    ? nova_hw_inverse[idx] : idx));
+					             (long)nova_pen_of(idx));
 				}
 			}
 		}
@@ -997,8 +1014,7 @@ static void nova_set_palette(const dsp_color_t *c, short first, short count)
 #endif
 	for (i = 0; i < count; i++) {
 		short idx = (short)(first + i);
-		short pen = (idx >= 0 && idx < 16)
-		          ? (short)nova_hw_inverse[idx] : idx;
+		short pen = nova_pen_of(idx);
 		/* Remember what this slot SHOULD be, then tell VDI. The LUT write comes
 		 * afterwards, in a second pass — see nova_lut_assert(). */
 		if (s_lut != NULL) {
@@ -1007,13 +1023,9 @@ static void nova_set_palette(const dsp_color_t *c, short first, short count)
 		}
 
 		/* Keep VDI's own colour table in step (its CLUT shadow is what a later
-		 * VDI/AES redraw would re-emit) — EXCEPT slot 15. Its pen 1 does not
-		 * address slot 15 on a 256-colour device; it addresses slot 255, so the
-		 * write both misses AND overwrites a live art colour with the UI white.
-		 * Skipped unconditionally: harmful when the LUT is bound, and merely
-		 * useless when it is not. */
-		if (idx != 15)
-			nova_vs_color(pen, c[i].r, c[i].g, c[i].b);
+		 * VDI/AES redraw would re-emit); every slot has its pen now, slot 15
+		 * included (pen 255, nova_pen_of). */
+		nova_vs_color(pen, c[i].r, c[i].g, c[i].b);
 	}
 
 	/* ...and only NOW stamp the hardware LUT.
