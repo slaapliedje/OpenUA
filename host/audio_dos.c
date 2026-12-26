@@ -35,6 +35,8 @@ static uint64_t s_written, s_played;	/* card bytes, since the open */
 static uint64_t s_silent;		/* silence laid up to here (>= s_written) */
 static uint32_t s_poll_ms;		/* when catch_up last read the card */
 static uint64_t s_offered, s_dropped, s_dry, s_queries, s_jumps;	/* UAVM_STATS */
+static uint64_t s_underruns;		/* ran dry with sound still to come */
+static uint64_t s_silent_from;		/* s_written when the queue last stood empty */
 static int      s_pic_was;
 
 static const int k_dma_addr[4]  = { 0x00, 0x02, 0x04, 0x06 };
@@ -171,12 +173,18 @@ static void catch_up(void)
 
 	pp = dma_pos();
 	delta = (pp - s_pp + RING) % RING;
-	if (s_poll_ms != 0 && (int32_t)(now - s_poll_ms) > 200) {
-		/* long enough to have gone round: whole rings by the clock */
+	/* A gap the card could have gone round the ring in: count whole rings
+	 * by the clock. Only past a ring's play time, and only when the clock
+	 * says three quarters of a ring more than the card's count: a clock
+	 * that runs in bursts (BIOS ticks delivered late, as under TOS/x86's
+	 * DOS layer) must not pass for a wrap, which would take the queued
+	 * sound for played and lay silence over it. */
+	if (s_poll_ms != 0
+	    && (uint64_t)(uint32_t)(now - s_poll_ms) * bytes_per_s() >= (uint64_t)RING * 1000u) {
 		uint64_t by_clock = (uint64_t)(now - s_poll_ms) * bytes_per_s() / 1000u;
 
 		if (by_clock > delta) {
-			uint32_t k = (uint32_t)(((by_clock - delta) + RING / 2) / RING);
+			uint32_t k = (uint32_t)(((by_clock - delta) + RING / 4) / RING);
 			delta += k * RING;
 			s_jumps += k;
 		}
@@ -187,11 +195,15 @@ static void catch_up(void)
 	(void)inp(s_base + 0xe);		/* 8-bit acknowledge */
 	if (s_written < s_played) {		/* ran dry */
 		s_dry++;
+		if (s_written > s_silent_from)	/* with sound queued: an underrun */
+			s_underruns++;
 		s_written = s_played;
 		s_wp = pp;
 	}
 	if (s_silent < s_written)
 		s_silent = s_written;
+	if (s_written == s_played)
+		s_silent_from = s_written;	/* the next underrun counts from here */
 	end = s_played + RING - 64;		/* never onto what the card is reading */
 	for (a = s_silent; a < end; a++)
 		s_ring[(uint32_t)a & (RING - 1)] = s_sb16 ? 0x00 : 0x80;	/* RING: a power of 2 */
@@ -202,9 +214,10 @@ static void catch_up(void)
 void audio_stats(FILE *f)
 {
 	fprintf(f, "audio: offered %lu, dropped %lu, played %lu card bytes, "
-	        "%lu dry, %lu queries, %lu clock jumps\n",
+	        "%lu dry, %lu underruns, %lu queries, %lu clock jumps\n",
 	        (unsigned long)s_offered, (unsigned long)s_dropped, (unsigned long)s_played,
-	        (unsigned long)s_dry, (unsigned long)s_queries, (unsigned long)s_jumps);
+	        (unsigned long)s_dry, (unsigned long)s_underruns,
+	        (unsigned long)s_queries, (unsigned long)s_jumps);
 }
 
 void audio_poll(void)
@@ -264,7 +277,7 @@ long audio_open(int rate, int channels)
 		(void)dsp_write(0x1c);		/* 8-bit auto-init */
 	}
 	s_wp = s_pp = 0;
-	s_written = s_played = s_silent = 0;
+	s_written = s_played = s_silent = s_silent_from = 0;
 	s_poll_ms = 0;
 	s_open = 1;
 	atexit(audio_close);
