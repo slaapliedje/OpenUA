@@ -37,6 +37,7 @@ long audio_queued(void);
 void audio_close(void);
 void audio_poll(void);		/* DOS: keeps the card's loop in step */
 void audio_stats(FILE *f);	/* DOS: UAVM_STATS */
+void audio_stall_sample(uint32_t pc);	/* DOS: UAVM_STALLPC */
 
 /* guest memory */
 extern uint8_t  *g_ram;

@@ -114,7 +114,8 @@ static int host_path(const char *gp, char *out, size_t n)
 	int r = host_path_(gp, out, n);
 
 	if (getenv("UAVM_FTRACE") != NULL)
-		fprintf(stderr, "uavm: path \"%s\" -> %s\n", gp, r ? "(no folder)" : out);
+		fprintf(stderr, "uavm: %u ms path \"%s\" -> %s\n", (unsigned)host_ms(), gp,
+		        r ? "(no folder)" : out);
 	return r;
 }
 

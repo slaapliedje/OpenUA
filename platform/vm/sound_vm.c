@@ -116,15 +116,22 @@ void vm_vbl_poll(void)
 	s_in_vbl = 0;
 }
 
-/* From every engine function (boot.c's PROBE): every 256th call, a poll,
- * so a long stretch of engine work still feeds the queue. */
+/* From every engine function (boot.c's PROBE): a poll once 10 ms have
+ * passed, so a long stretch of engine work still feeds the queue. By the
+ * clock, not by calls: every 256th call let a title picture (jt1171 once
+ * a row, 200 rows) draw from start to end without one, 433 ms on a slow
+ * DOS PC, longer than the queue's lead. _hz_200 is served by uavm from
+ * its clock on a plain memory read, no host call. */
 void plat_probe_poll(const char *name)
 {
-	static unsigned n;
+	static unsigned long last;
+	unsigned long now = *(volatile unsigned long *)0x4ba;
 
 	(void)name;
-	if ((++n & 255) == 0)
+	if (now - last >= 2) {
+		last = now;
 		vm_vbl_poll();
+	}
 }
 
 int plat_sound_init(void)

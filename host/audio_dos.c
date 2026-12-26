@@ -36,6 +36,30 @@ static uint64_t s_silent;		/* silence laid up to here (>= s_written) */
 static uint32_t s_poll_ms;		/* when catch_up last read the card */
 static uint64_t s_offered, s_dropped, s_dry, s_queries, s_jumps;	/* UAVM_STATS */
 static uint64_t s_underruns;		/* ran dry with sound still to come */
+static uint32_t s_ur_ms[24];		/* when the first 24 happened */
+static uint32_t s_last_write_ms, s_gap_max, s_gap_at;	/* longest gap between writes */
+#define NSTALL 64
+static uint32_t s_stall_pc[NSTALL], s_stall_n[NSTALL];	/* UAVM_STALLPC */
+
+/* Between CPU slices: while no sound has been written for 150 ms, count
+ * where the guest is (UAVM_STALLPC=1). */
+void audio_stall_sample(uint32_t pc)
+{
+	static int on = -1;
+	unsigned i;
+
+	if (on < 0)
+		on = getenv("UAVM_STALLPC") != NULL;
+	if (!on || !s_open || s_last_write_ms == 0 || host_ms() - s_last_write_ms < 150)
+		return;
+	for (i = 0; i < NSTALL; i++) {
+		if (s_stall_n[i] == 0 || s_stall_pc[i] == pc) {
+			s_stall_pc[i] = pc;
+			s_stall_n[i]++;
+			return;
+		}
+	}
+}
 static uint64_t s_silent_from;		/* s_written when the queue last stood empty */
 static int      s_pic_was;
 
@@ -195,8 +219,11 @@ static void catch_up(void)
 	(void)inp(s_base + 0xe);		/* 8-bit acknowledge */
 	if (s_written < s_played) {		/* ran dry */
 		s_dry++;
-		if (s_written > s_silent_from)	/* with sound queued: an underrun */
+		if (s_written > s_silent_from) {	/* with sound queued: an underrun */
+			if (s_underruns < 24)
+				s_ur_ms[s_underruns] = now;
 			s_underruns++;
+		}
 		s_written = s_played;
 		s_wp = pp;
 	}
@@ -218,6 +245,18 @@ void audio_stats(FILE *f)
 	        (unsigned long)s_offered, (unsigned long)s_dropped, (unsigned long)s_played,
 	        (unsigned long)s_dry, (unsigned long)s_underruns,
 	        (unsigned long)s_queries, (unsigned long)s_jumps);
+	{
+		unsigned i;
+
+		fprintf(f, "audio: underruns at ms:");
+		for (i = 0; i < s_underruns && i < 24; i++)
+			fprintf(f, " %lu", (unsigned long)s_ur_ms[i]);
+		fprintf(f, "\naudio: longest gap between writes %lu ms, ending at %lu ms\n",
+		        (unsigned long)s_gap_max, (unsigned long)s_gap_at);
+		for (i = 0; i < NSTALL && s_stall_n[i]; i++)
+			fprintf(f, "stallpc %08lx %lu\n", (unsigned long)s_stall_pc[i],
+			        (unsigned long)s_stall_n[i]);
+	}
 }
 
 void audio_poll(void)
@@ -303,6 +342,15 @@ void audio_write(uint32_t guest, uint32_t bytes)
 		return;
 	src = g_ram + guest;
 	s_offered += bytes;
+	{
+		uint32_t now = host_ms();
+
+		if (s_last_write_ms != 0 && now - s_last_write_ms > s_gap_max) {
+			s_gap_max = now - s_last_write_ms;
+			s_gap_at = now;
+		}
+		s_last_write_ms = now;
+	}
 	catch_up();
 	room = RING - (uint32_t)(s_written - s_played) - 64;	/* never onto the card */
 	if ((int32_t)room <= 0) {

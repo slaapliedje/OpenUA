@@ -759,6 +759,9 @@ int main(int argc, char **argv)
 		s_in_slice = 1;
 		cyc = m68k_execute(200000);
 		s_in_slice = 0;
+#ifdef __DOS__
+		audio_stall_sample(reg(M68K_REG_PC));
+#endif
 		s_cycles += (uint64_t)cyc;
 		if (s_idle_ms == idle0) {	/* a slice that never waited */
 			s_busy_cycles += (uint64_t)cyc;
