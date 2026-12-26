@@ -405,16 +405,13 @@ static void scripted(uint32_t now)
 
 void input_pump(void)
 {
-	static uint32_t last_in, last_snd;
+	static uint32_t last_in;
 	uint32_t now = host_ms();
 
 	scripted(now);
-	/* the keyboard, the mouse and the card every few ms, not on every
-	 * call: each is a BIOS call or port reads */
-	if (now - last_snd >= 2) {
-		last_snd = now;
-		audio_poll();
-	}
+	/* the keyboard and the mouse every few ms, not on every call: each is
+	 * a BIOS call (audio_poll keeps its own 2 ms) */
+	audio_poll();
 	if (now - last_in >= 4) {
 		last_in = now;
 		read_keys();

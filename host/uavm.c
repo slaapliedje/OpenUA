@@ -477,6 +477,9 @@ int uavm_trap(int t)
 			stop(rd16(sp) == 0x00 ? 0 : (int16_t)rd16(sp + 2));	/* Pterm */
 			return 1;
 		} else {
+#ifdef __DOS__
+			audio_poll();		/* a load is mostly GEMDOS calls */
+#endif
 			r = gemdos_call(sp);
 		}
 		break;

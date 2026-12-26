@@ -74,6 +74,17 @@ void path_join(char *out, size_t n, const char *dir, const char *name)
  * as given, for a file being created). */
 static int find_ci(const char *dir, const char *name, char *out, size_t n)
 {
+#if defined(__DOS__) || defined(_WIN32)
+	/* The host ignores case itself: ask for the name, never read the folder
+	 * (on DOS every entry read is a DOS call; a load opening files in a
+	 * folder of 75 read them all for each component). */
+	char p[4096];
+	struct stat st;
+
+	snprintf(out, n, "%s", name);
+	path_join(p, sizeof p, dir, name);
+	return stat(p, &st) == 0;
+#else
 	DIR *d;
 	struct dirent *e;
 
@@ -90,6 +101,7 @@ static int find_ci(const char *dir, const char *name, char *out, size_t n)
 	}
 	closedir(d);
 	return 0;
+#endif
 }
 
 /* A guest path to a host path. Returns 0, or EPTHNF if a folder on the way
@@ -554,7 +566,24 @@ int32_t gemdos_call(uint32_t sp)
 		uint32_t n = rd32(sp + 4), b = rd32(sp + 8);
 		if ((f = file_of(h)) == NULL) return h >= 0 && h < HBASE ? 0 : EIHNDL;
 		if (!in_ram(b, n)) return ENSMEM;
+#ifdef __DOS__
+		{	/* in pieces, keeping the sound card fed between them: a
+			 * big file on a slow disk takes longer than the ring plays */
+			uint32_t done = 0, k, got;
+
+			while (done < n) {
+				k = n - done > 16384u ? 16384u : n - done;
+				got = (uint32_t)fread(g_ram + b + done, 1, k, f);
+				done += got;
+				audio_poll();
+				if (got < k)
+					break;
+			}
+			return (int32_t)done;
+		}
+#else
 		return (int32_t)fread(g_ram + b, 1, n, f);
+#endif
 	}
 	case 0x40: {					/* Fwrite */
 		int h = (int)(int16_t)rd16(sp + 2);

@@ -222,8 +222,18 @@ void audio_stats(FILE *f)
 
 void audio_poll(void)
 {
-	if (s_open)
-		catch_up();
+	/* Once a BIOS tick (55 ms; the ring is 327 ms): catch_up reads ports,
+	 * and this runs on every host call. The tick is read from memory, so
+	 * it also moves during a long file read, where host_ms, which follows
+	 * the guest's cycles, stands still. The guest's own writes and
+	 * queries catch up every time. */
+	static uint32_t last;
+	uint32_t tick = *(volatile uint32_t *)0x46c;
+
+	if (!s_open || tick == last)
+		return;
+	last = tick;
+	catch_up();
 }
 
 long audio_open(int rate, int channels)
