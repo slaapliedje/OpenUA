@@ -2432,4 +2432,8 @@ the run time, off for uavm (fdcd489f); file opens that stat the name
 instead of reading the folder, and the card fed during loads (33a29703).
 After them K6TEST's three minutes with sound: busy 19.6 s, 17.6 million
 68k cycles a second (more than a Falcon), no clock gaps, the guest's
-music all played (2.73 MB offered, none dropped), 14 underruns.
+music all played (2.73 MB offered, none dropped), 14 underruns. Those were
+the title pictures drawing without a sound poll (3c798a6f polls by the
+clock): after it, no underrun while the music plays (3 in the run: the
+song's end and the step's effect), the longest gap between the guest's
+writes 147 ms against a 200 ms lead, busy 17.5 s of 180.
