@@ -129,11 +129,26 @@ static void set_mode(int m)
 	int386(0x10, &r, &r);
 }
 
+/* The video BIOS points INT 43h (the 8x8 font) and INT 1Fh (its upper
+ * half) at the font of each mode it sets, and DOS/32A warns at exit about
+ * a real-mode vector that changed ("warning 9003: real mode interrupt
+ * vector has been modified: INT 43h"). Kept and put back as they were. */
+static uint32_t s_vec43, s_vec1f;
+
+static volatile uint32_t *ivt(int n)
+{
+	return (volatile uint32_t *)(uintptr_t)(n * 4);
+}
+
 static void restore_text(void)
 {
 	if (s_up) {
 		s_up = 0;
 		set_mode(0x03);
+		_disable();
+		*ivt(0x43) = s_vec43;
+		*ivt(0x1f) = s_vec1f;
+		_enable();
 	}
 }
 
@@ -141,6 +156,8 @@ int video_init(void)
 {
 	if (s_up)
 		return 0;
+	s_vec43 = *ivt(0x43);
+	s_vec1f = *ivt(0x1f);
 	set_mode(0x13);
 	s_up = 1;
 	atexit(restore_text);
