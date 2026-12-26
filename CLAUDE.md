@@ -354,10 +354,9 @@ Sound is the shared mixer at 22254 Hz mono, played through a Sound
 Manager channel as a ring of four bufferCmd buffers (platform/mac/
 sound_mac.c); the sequencer runs once per tick of sound rendered.
 Black and white (no Color QuickDraw, or a 1-bit main screen;
-`mac_mono_screen`): each palette entry's brightness, contrast 1.8 about
-mid-grey, dithered 4x4 ordered into a 1-bit BitMap, 1x on a 512x342
-screen and 2x where 640x400 fits; brightness alone loses coloured text
-on FRUA's grey panels (red headings, a monster's green name). Test it in
+`mac_mono_screen`): each palette entry a level by monolevel.h (as ST
+High, below), dithered 4x4 ordered into a 1-bit BitMap, 1x on a 512x342
+screen and 2x where 640x400 fits. Test it in
 BasiliskII with Monitors at Black & White and `screen win/512/342`; it
 has never run on a 68000 (no Plus/SE/Classic ROM here; the CPU68K=68000
 objects hold no 020 instruction). BasiliskII ignores SIGTERM: kill -9
@@ -376,11 +375,17 @@ name and open with alt+o. About two minutes to the menu without JIT.
 
 The ordinary 68000 build (the ST zip's binary) plays on an SM124 in ST
 High: `display_sthigh.c` takes the 320x200 colour frame 2x to 640x400,
-each palette entry a 4x4 ordered dither level (brightness averaged with
-its brightest channel, so red headings stay visible, then contrast 1.8),
-from DOS data, every screen the colour layout. A set bit is BLACK. HEIRS
-menu, walk and a whole fight checked in Hatari (`--machine st --monitor
-mono --memsize 4`, TOS 2.06); a step takes about as long as in ST Low.
+each palette entry a level of a 4x4 ordered dither chosen by
+`platform/include/monolevel.h`, which the Mac's B&W path shares. It copies
+the real Mac's B&W look (`data/mac-mono-ref/`) by palette entry: while
+entries 16..31 hold the stone frame's colours, 23 (the panel fill) is
+solid black, 0 (engraved disabled text, outlines) a grey stipple, text
+colours solid white and the stone light with black cracks; everything
+else is brightness averaged with the brightest channel, contrast 1.5. A
+set bit is BLACK. To tune it, render the VM's frames (`UAVM_RAWSHOT=1`
+writes the index frame + palette) offline rather than booting Hatari per
+try. Gate: `tests/test_st_mono.py` (slow; menu + walk through autoload,
+headless, own Hatari PID), run by `release-ste` on the shipped binary.
 `FRUA_BWMODE` is the other mono build: the Mac's own B&W mode (480x300,
 the Mac release's 1-bit art; its open bugs are in the memory notes).
 

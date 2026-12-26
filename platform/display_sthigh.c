@@ -6,7 +6,8 @@
  * vanishes: 1-bit chunky IS planar. The engine's 320x200 8-bit frame maps to
  * the screen as 2x2 cells, dithered by a 4x4 ordered (Bayer) matrix over the
  * screen pixels, 17 levels: set_palette() gives each palette entry a level
- * (brightness lifted toward its brightest channel, contrast 1.8) and its
+ * (platform/include/monolevel.h: the Mac's B&W chrome for the frame and
+ * text entries, a lifted brightness for pictures) and its
  * 2-bit patterns per cell parity and byte position, and present() ORs four
  * of them per screen byte. No quantizer, no palette bands, no raster
  * interrupts; it is the colour game as it plays everywhere else, from DOS
@@ -29,6 +30,7 @@
 #include "display.h"
 #include "dbglog.h"
 #include "plat_sys.h"          /* plat_stram_alloc: Mxalloc is TOS 2.01+ */
+#include "monolevel.h"         /* a palette entry's grey level */
 
 #define EN_W        320                 /* engine surface (colour-dither mode) */
 #define EN_H        200
@@ -434,6 +436,22 @@ static void sthigh_present_rect(short x, short y, short w, short h)
 #endif
 }
 
+#ifndef FRUA_BWMODE
+static unsigned char s_rgb[256][3];     /* the palette, for monolevel.h */
+static int           s_frame_up;        /* entries 16..31 = the stone frame */
+
+static void level_set(short idx, short *changed)
+{
+	short lvl = (short)mono_level(idx, (const unsigned char (*)[3])s_rgb,
+	                              s_frame_up);
+
+	if (s_lvl[idx] != lvl) {
+		pat_entry(idx, lvl);
+		*changed = 1;
+	}
+}
+#endif
+
 static void sthigh_set_palette(const dsp_color_t *colors, short first, short count)
 {
 	short i;
@@ -443,41 +461,40 @@ static void sthigh_set_palette(const dsp_color_t *colors, short first, short cou
 		return;
 	if (first + count > 256)
 		count = (short)(256 - first);
+#ifndef FRUA_BWMODE
+	/* Each entry's level by monolevel.h: the Mac's B&W chrome for the
+	 * frame and text entries while the frame is up, the photographic
+	 * dither for the rest. */
+	for (i = 0; i < count; i++) {
+		s_rgb[first + i][0] = (unsigned char)colors[i].r;
+		s_rgb[first + i][1] = (unsigned char)colors[i].g;
+		s_rgb[first + i][2] = (unsigned char)colors[i].b;
+	}
+	{
+		int up = mono_frame_up((const unsigned char (*)[3])s_rgb);
+
+		if (up != s_frame_up) {
+			s_frame_up = up;
+			for (i = 0; i < 32; i++)
+				level_set(i, &changed);
+		}
+	}
+	for (i = 0; i < count; i++)
+		level_set((short)(first + i), &changed);
+#else
 	for (i = 0; i < count; i++) {
 		short idx = (short)(first + i);
 		short lum = (short)((2 * colors[i].r
 		                   + 5 * colors[i].g
 		                   + colors[i].b) >> 3);
-#ifndef FRUA_BWMODE
-		/* Brightness averaged with the brightest channel, so saturated
-		 * text (the red headings, a green name) stands off the grey
-		 * panels as it does in colour, greys unchanged; then contrast 1.8
-		 * about mid-grey, so the light-grey labels go solid; then 17
-		 * levels, pure black and white exact. */
-		short mx = colors[i].r;
-		short l, lvl;
-
-		if (colors[i].g > mx) mx = colors[i].g;
-		if (colors[i].b > mx) mx = colors[i].b;
-		l = (short)((lum + mx) / 2);
-		l = (short)((l - 128) * 9 / 5 + 128);
-
-		if (l < 0) l = 0;
-		if (l > 255) l = 255;
-		lvl = (short)((l * 16 + 127) / 255);
-		if (s_lvl[idx] != lvl) {
-			pat_entry(idx, lvl);
-			changed = 1;
-		}
-#else
 		unsigned char ink;
 
 		ink = (unsigned char)(lum < 112);
 		if (g_dsp_ink[idx] != ink)
 			changed = 1;
 		g_dsp_ink[idx] = ink;
-#endif
 	}
+#endif
 	/* Re-pack the already-converted rows ONLY when the RENDERING mapping
 	 * actually moved (#152). The engine re-installs identical palette
 	 * bands constantly (the HUD text colours, the FRAME chrome band, the
