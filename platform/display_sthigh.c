@@ -4,12 +4,13 @@
  * ST High is the Mac's window size exactly (the Mac renders 640x400 by
  * doubling its 320x200-logical art), and 1-bit is where the planar tax
  * vanishes: 1-bit chunky IS planar. The engine's 320x200 8-bit frame maps to
- * the screen as 2x2 cells — and those four bits per logical pixel buy a
- * 5-level ORDERED DITHER (Bayer 2x2) for free: set_palette() rebuilds two
- * 256-entry LUTs mapping a palette index's luminance to its top/bottom-row
- * 2-bit patterns, and present() packs four logical pixels per screen byte
- * through them. No quantizer, no palette bands, no raster interrupts — this
- * is the fastest Atari presentation of the game, for SM124-class monitors.
+ * the screen as 2x2 cells, dithered by a 4x4 ordered (Bayer) matrix over the
+ * screen pixels, 17 levels: set_palette() gives each palette entry a level
+ * (brightness lifted toward its brightest channel, contrast 1.8) and its
+ * 2-bit patterns per cell parity and byte position, and present() ORs four
+ * of them per screen byte. No quantizer, no palette bands, no raster
+ * interrupts; it is the colour game as it plays everywhere else, from DOS
+ * data, on SM124-class monitors.
  *
  * This is phase 1 (a luminance rendering of the COLOUR game). Phase 2 — the
  * Mac's real B&W mode, selecting the 1-bit art set the resources ship — is
@@ -64,12 +65,18 @@ static void          *s_save_phys, *s_save_log;
 static short          s_save_pal[16];   /* the desktop's colour registers */
 static short          s_force_full;
 
-/* Per-palette-index 2-bit dither patterns, top and bottom row of the 2x2
- * cell. Bit set = BLACK (the ST-high default palette: planar 1 = black on a
- * white field, matching the Mac's white desktop). Patterns are stored in the
- * two LOW bits; the packer shifts them into place. */
-static unsigned char s_dith_top[256];
-static unsigned char s_dith_bot[256];
+#ifndef FRUA_BWMODE
+/* Colour-dither mode: a 4x4 ordered dither over the SCREEN pixels, 17
+ * levels; each logical pixel is a 2x2 screen cell, so its pattern depends
+ * on the parity of its logical x and y. s_pat[yp][r][p][idx] is palette
+ * entry idx's 2-bit pattern for screen row r (0, 1) of a logical row of
+ * parity yp, already shifted to byte position p (0..3, four logical pixels
+ * a screen byte; p's parity is the logical x parity), so the packer ORs
+ * four lookups and shifts nothing. A SET bit is black. s_lvl keeps each
+ * entry's level so a palette write that changes no level costs nothing. */
+static unsigned char s_pat[2][2][4][256];
+static unsigned char s_lvl[256];
+#endif
 
 #ifdef FRUA_BWMODE
 /* Engine-B&W luminance LUT: the surface stays COLOUR-INDEXED (so every
@@ -85,12 +92,37 @@ static unsigned char s_dith_bot[256];
 unsigned char g_dsp_ink[256];
 #endif
 
-/* Bayer 2x2 threshold matrix [top-left, top-right; bottom-left, bottom-right]
- * = [0,2;3,1], expressed as per-level 2-bit patterns. Live-verified polarity
- * (Hatari --monitor mono, TOS 2.06): a SET bit renders WHITE, so level 0
- * (black) is 0x0 and level 4 (white) is 0x3. */
-static const unsigned char k_lvl_top[5] = { 0x0, 0x0, 0x2, 0x2, 0x3 };
-static const unsigned char k_lvl_bot[5] = { 0x0, 0x2, 0x2, 0x3, 0x3 };
+#ifndef FRUA_BWMODE
+/* Bayer 4x4 thresholds, [screen y & 3][screen x & 3]: a screen pixel of
+ * level L (0..16) is white where L > k_bayer. A SET bit is BLACK: the
+ * desktop's colour 0 is white, and the backend keeps its palette (the
+ * 2x2 path's "set = white" was inverted: its text came out dark). */
+static const unsigned char k_bayer[4][4] = {
+	{  0,  8,  2, 10 },
+	{ 12,  4, 14,  6 },
+	{  3, 11,  1,  9 },
+	{ 15,  7, 13,  5 },
+};
+
+static void pat_entry(short idx, short lvl)
+{
+	short yp, r, p;
+
+	s_lvl[idx] = (unsigned char)lvl;
+	for (yp = 0; yp < 2; yp++)
+		for (r = 0; r < 2; r++) {
+			const unsigned char *row = k_bayer[yp * 2 + r];
+
+			for (p = 0; p < 4; p++) {
+				short xb = (short)((p & 1) * 2);   /* screen x & 3 of the cell */
+				unsigned char v = (unsigned char)(
+				    ((lvl > row[xb]) ? 0 : 2) | ((lvl > row[xb + 1]) ? 0 : 1));
+
+				s_pat[yp][r][p][idx] = (unsigned char)(v << (6 - 2 * p));
+			}
+		}
+}
+#endif
 
 #ifdef FRUA_BWMODE
 #define SURF_W BW_W
@@ -152,10 +184,11 @@ static int sthigh_init(short want_w, short want_h)
 	Setscreen(s_save_log, s_screen, -1);
 	dbg_log_screen_owned();   /* see the videl backend: keep Cconws off the picture */
 
-	/* Default all-white until the first palette arrives. */
-	memset(s_dith_top, 0, sizeof s_dith_top);
-	memset(s_dith_bot, 0, sizeof s_dith_bot);
-#ifdef FRUA_BWMODE
+#ifndef FRUA_BWMODE
+	/* Default all-white (bits clear) until the first palette arrives. */
+	memset(s_pat, 0, sizeof s_pat);
+	memset(s_lvl, 16, sizeof s_lvl);     /* = the all-white patterns */
+#else
 	memset(g_dsp_ink, 0, sizeof g_dsp_ink);
 	g_dsp_ink[0] = 1;                   /* index 0 = black until a palette lands */
 #endif
@@ -168,7 +201,7 @@ static int sthigh_init(short want_w, short want_h)
 #ifdef FRUA_BWMODE
 	dbg_log("sthigh: 640x400 mono, ENGINE B&W 480x300 1:1 up");
 #else
-	dbg_log("sthigh: 640x400 mono (2x2 Bayer, 5 levels) up");
+	dbg_log("sthigh: 640x400 mono (4x4 Bayer, 17 levels) up");
 #endif
 	return 0;
 }
@@ -275,20 +308,15 @@ static void hi_blit_rows(short x0, short w, short y0, short h, int force)
 		const unsigned char *src = s_chunky + (long)yy * SURF_W + x0;
 		unsigned char *d0 = s_screen + (long)(yy * 2) * LINE_BYTES + (x0 >> 2);
 		unsigned char *d1 = d0 + LINE_BYTES;
+		const unsigned char (*t)[256] = s_pat[yy & 1][0];
+		const unsigned char (*b)[256] = s_pat[yy & 1][1];
 
 		for (i = 0; i < w; i += 4) {
-			unsigned char t, b;
+			unsigned char c0 = src[i], c1 = src[i + 1];
+			unsigned char c2 = src[i + 2], c3 = src[i + 3];
 
-			t = (unsigned char)((s_dith_top[src[i]]     << 6)
-			                  | (s_dith_top[src[i + 1]] << 4)
-			                  | (s_dith_top[src[i + 2]] << 2)
-			                  |  s_dith_top[src[i + 3]]);
-			b = (unsigned char)((s_dith_bot[src[i]]     << 6)
-			                  | (s_dith_bot[src[i + 1]] << 4)
-			                  | (s_dith_bot[src[i + 2]] << 2)
-			                  |  s_dith_bot[src[i + 3]]);
-			*d0++ = t;
-			*d1++ = b;
+			*d0++ = (unsigned char)(t[0][c0] | t[1][c1] | t[2][c2] | t[3][c3]);
+			*d1++ = (unsigned char)(b[0][c0] | b[1][c1] | b[2][c2] | b[3][c3]);
 		}
 		memcpy(s_shadow + (long)yy * SURF_W + x0, src, (size_t)w);
 	}
@@ -420,20 +448,30 @@ static void sthigh_set_palette(const dsp_color_t *colors, short first, short cou
 		short lum = (short)((2 * colors[i].r
 		                   + 5 * colors[i].g
 		                   + colors[i].b) >> 3);
-		/* 5 dither levels; thresholds place pure black/white exactly. */
-		short lvl = (short)((lum + 25) / 51);
-#ifdef FRUA_BWMODE
-		unsigned char ink;
-#endif
+#ifndef FRUA_BWMODE
+		/* Brightness averaged with the brightest channel, so saturated
+		 * text (the red headings, a green name) stands off the grey
+		 * panels as it does in colour, greys unchanged; then contrast 1.8
+		 * about mid-grey, so the light-grey labels go solid; then 17
+		 * levels, pure black and white exact. */
+		short mx = colors[i].r;
+		short l, lvl;
 
-		if (lvl > 4)
-			lvl = 4;
-		if (s_dith_top[idx] != k_lvl_top[lvl]
-		 || s_dith_bot[idx] != k_lvl_bot[lvl])
+		if (colors[i].g > mx) mx = colors[i].g;
+		if (colors[i].b > mx) mx = colors[i].b;
+		l = (short)((lum + mx) / 2);
+		l = (short)((l - 128) * 9 / 5 + 128);
+
+		if (l < 0) l = 0;
+		if (l > 255) l = 255;
+		lvl = (short)((l * 16 + 127) / 255);
+		if (s_lvl[idx] != lvl) {
+			pat_entry(idx, lvl);
 			changed = 1;
-		s_dith_top[idx] = k_lvl_top[lvl];
-		s_dith_bot[idx] = k_lvl_bot[lvl];
-#ifdef FRUA_BWMODE
+		}
+#else
+		unsigned char ink;
+
 		ink = (unsigned char)(lum < 112);
 		if (g_dsp_ink[idx] != ink)
 			changed = 1;
@@ -457,7 +495,7 @@ static void sthigh_set_palette(const dsp_color_t *colors, short first, short cou
 }
 
 static const dsp_backend_t sthigh_backend = {
-	"Atari ST high (640x400 mono, 2x2 dither)",
+	"Atari ST high (640x400 mono, 4x4 dither)",
 	sthigh_init,
 	sthigh_shutdown,
 	sthigh_surface,

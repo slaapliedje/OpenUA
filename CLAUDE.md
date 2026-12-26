@@ -372,6 +372,18 @@ colours in Monitors once (it starts in black and white). The Finder only
 lists files that were there when its window opened; select by typing the
 name and open with alt+o. About two minutes to the menu without JIT.
 
+## The ST on a mono monitor
+
+The ordinary 68000 build (the ST zip's binary) plays on an SM124 in ST
+High: `display_sthigh.c` takes the 320x200 colour frame 2x to 640x400,
+each palette entry a 4x4 ordered dither level (brightness averaged with
+its brightest channel, so red headings stay visible, then contrast 1.8),
+from DOS data, every screen the colour layout. A set bit is BLACK. HEIRS
+menu, walk and a whole fight checked in Hatari (`--machine st --monitor
+mono --memsize 4`, TOS 2.06); a step takes about as long as in ST Low.
+`FRUA_BWMODE` is the other mono build: the Mac's own B&W mode (480x300,
+the Mac release's 1-bit art; its open bugs are in the memory notes).
+
 ## Module manager (ADR-0025)
 
 The manager runs ON the ST and the Amiga, in C ("desktop" in that request
