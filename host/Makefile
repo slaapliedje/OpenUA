@@ -48,7 +48,8 @@ endif
 # calls are done: before the CPU takes the exception.
 MUSASHI_DEFS := -DM68K_TRAP_HAS_CALLBACK=M68K_OPT_SPECIFY_HANDLER \
                 '-DM68K_TRAP_CALLBACK(t)=uavm_trap(t)' \
-                -DM68K_EMULATE_040=M68K_OPT_OFF
+                -DM68K_EMULATE_040=M68K_OPT_OFF \
+                -DM68K_SAVE_DA_FOR_BUS_ERROR=0
 
 CFLAGS  ?= -O2 -g
 ifeq ($(DOS),1)

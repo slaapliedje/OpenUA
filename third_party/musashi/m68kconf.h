@@ -230,6 +230,13 @@
  * access a word or longword at an odd address.
  * NOTE: This is only emulated properly for 68000 mode.
  */
+/* OpenUA: copying the 16 registers before every instruction is only for
+ * m68k_pulse_bus_error()'s rollback. A host that never raises a bus error
+ * can turn it off (uavm does; on a K6-2 it was half the run time). */
+#ifndef M68K_SAVE_DA_FOR_BUS_ERROR
+#define M68K_SAVE_DA_FOR_BUS_ERROR  1
+#endif
+
 #ifndef M68K_EMULATE_ADDRESS_ERROR
 #define M68K_EMULATE_ADDRESS_ERROR  M68K_OPT_OFF
 #endif
