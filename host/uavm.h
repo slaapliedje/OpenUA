@@ -80,6 +80,7 @@ uint32_t mem_largest_free(void);
 void     mem_init(uint32_t lo, uint32_t hi);
 void     mem_shrink_tpa(uint32_t bp, uint32_t newsize);
 const char *gemdos_root(void);
+void     path_join(char *out, size_t n, const char *dir, const char *name);
 
 /* video.c */
 int      video_init(void);

@@ -71,7 +71,7 @@ void uavm_log(const char *s)
 {
 	if (s_log == NULL) {
 		char p[4096];
-		snprintf(p, sizeof p, "%s/DBG.LOG", gemdos_root());
+		path_join(p, sizeof p, gemdos_root(), "DBG.LOG");
 		s_log = fopen(p, "w");
 	}
 	if (s_log != NULL) {

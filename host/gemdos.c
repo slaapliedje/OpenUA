@@ -52,6 +52,23 @@ void gemdos_init(const char *root)
 
 /* --- names -------------------------------------------------------------- */
 
+/* dir + name with one separator between, none doubled: a root such as
+ * DOS's "C:\" or "C:\UA\" already ends in one (TOS/x86's DOS layer refuses
+ * "C:\UA\/frua.rsc"). DOS's own separator on DOS. */
+void path_join(char *out, size_t n, const char *dir, const char *name)
+{
+	size_t l = strlen(dir);
+#ifdef __DOS__
+	const char *sep = "\\";
+#else
+	const char *sep = "/";
+#endif
+
+	if (l > 0 && (dir[l - 1] == '/' || dir[l - 1] == '\\'))
+		sep = "";
+	snprintf(out, n, "%s%s%s", dir, sep, name);
+}
+
 /* One component, found in a host folder without regard to case. Writes the
  * host's own spelling to out; 0 if there is none (out then holds the name
  * as given, for a file being created). */
@@ -114,11 +131,12 @@ static int host_path_(const char *gp, char *out, size_t n)
 	snprintf(cur, sizeof cur, "%s", s_root);
 	for (i = 0; i < nc; i++) {
 		int ok = find_ci(cur, comp[i], found, sizeof found);
-		size_t l = strlen(cur);
+		char step[4096];
 
 		if (!ok && i < nc - 1)
 			return EPTHNF;
-		snprintf(cur + l, sizeof cur - l, "/%s", found);
+		path_join(step, sizeof step, cur, found);
+		snprintf(cur, sizeof cur, "%s", step);
 	}
 	snprintf(out, n, "%s", cur);
 	return 0;
@@ -304,7 +322,7 @@ static int32_t f_sfirst(uint32_t spec, int attr)
 
 		if (e->d_name[0] == '.' || !valid_83(e->d_name) || !tos_match(pat, e->d_name))
 			continue;
-		snprintf(hp, sizeof hp, "%s/%s", dir, e->d_name);
+		path_join(hp, sizeof hp, dir, e->d_name);
 		if (stat(hp, &st) != 0)
 			continue;
 		if (S_ISDIR(st.st_mode) && !(attr & 0x10))
