@@ -286,6 +286,12 @@ static int nova_init(short want_w, short want_h)
 	 * game. This is what let the play loop stay legible on the card. */
 	dbg_log_screen_owned();
 
+	/* The game draws into the desktop's own screen, where the TOS text
+	 * cursor keeps blinking (XORed in by the VBL): below the picture on a
+	 * 640x480 screen, over it at 640x400. Hide it while we own the screen;
+	 * nova_shutdown shows it again. */
+	(void)Cursconf(0, 0);
+
 	/* Bind the card's hardware LUT (index == slot, RGB565) now that s_vram is
 	 * known — the palette path writes it after the VDI pens (nova_pen_of),
 	 * whose writes the VDI re-emits over ours. Verified by read-back; falls
@@ -338,6 +344,7 @@ static int nova_init(short want_w, short want_h)
 
 static void nova_shutdown(void)
 {
+	(void)Cursconf(1, 0);			/* the TOS cursor back (nova_init) */
 	nova_close_ws();
 
 	/* Put the DESKTOP's video mode back before its colours: if we switched
