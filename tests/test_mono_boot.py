@@ -27,15 +27,15 @@ Marked slow: it pays a mono build plus a boot. Run with `make test-slow`.
 import os
 import shutil
 import subprocess
-import tempfile
 
 import pytest
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GAMEDATA = os.path.join(REPO, "data", "work", "gamedata")
+import hatari_boot as hb
+
+REPO = hb.REPO
+GAMEDATA = hb.GAMEDATA
 MACREL = os.path.join(REPO, "data", "frua-mac")
-TOS = "/usr/share/hatari/tos206us.img"
-DRIVER = os.path.join(REPO, ".claude", "skills", "run-falcon-port", "driver.sh")
+TOS = hb.tos_of(hb.ST_MONO)
 
 pytestmark = pytest.mark.slow
 
@@ -58,8 +58,8 @@ def _requirements():
         return "game data not staged (data/work/gamedata)"
     if not os.path.exists(TOS):
         return "ST TOS 2.06 image not present"
-    if not os.path.isfile(DRIVER):
-        return "hatari driver missing"
+    if hb.HATARI is None:
+        return "hatari not installed"
     if len(_mac_bw_libraries()) < 20:
         return ("Mac release not unpacked — mono needs its B&W .TLB art "
                 "(the DOS release cannot supply the 6 chrome libraries)")
@@ -74,7 +74,7 @@ def _build_mono_tree(dest):
     for name in os.listdir(GAMEDATA):
         if name.lower().endswith((".tlb", ".ctl")):
             continue
-        if name.lower() == "frua.prg":
+        if name.lower() in ("frua.prg", "dbg.log", "autoload.dat"):
             continue          # the caller links the binary it just BUILT
         os.symlink(os.path.join(GAMEDATA, name), os.path.join(dest, name))
     for name in os.listdir(GAMEDATA):          # keep the colour art as well
@@ -86,7 +86,7 @@ def _build_mono_tree(dest):
             os.symlink(path, link)
 
 
-def test_mono_build_boots_to_the_menu():
+def test_mono_build_boots_to_the_menu(tmp_path):
     reason = _requirements()
     if reason:
         pytest.skip(reason)
@@ -99,31 +99,18 @@ def test_mono_build_boots_to_the_menu():
     prg = os.path.join(REPO, "frua.prg")
     assert os.path.isfile(prg), "mono build produced no frua.prg"
 
-    with tempfile.TemporaryDirectory(prefix="frua-mono-") as tree:
-        _build_mono_tree(tree)
-        os.symlink(prg, os.path.join(tree, "frua.prg"))
+    tree = tmp_path / "gd"
+    tree.mkdir()
+    _build_mono_tree(str(tree))
+    os.symlink(prg, os.path.join(str(tree), "FRUA.PRG"))
+    text, _png = hb.boot(str(tree), hb.ST_MONO, ["menu: modal up"],
+                         str(tmp_path), timeout_s=300)
 
-        env = dict(os.environ)
-        env.pop("DISPLAY", None)               # never land on the user's desktop
-        env.update(FALCON_TOS=TOS, FRUA_MEM="4", GEMDOS_DIR=tree,
-                   HATARI_ARGS="--machine st --monitor mono --dsp none")
-        subprocess.run(["pkill", "-9", "-x", "hatari"], check=False)
-        try:
-            subprocess.run([DRIVER, "start"], cwd=REPO, env=env, timeout=300,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-        except subprocess.TimeoutExpired:
-            pass                               # the log below is the verdict
-        finally:
-            subprocess.run(["pkill", "-9", "-x", "hatari"], check=False)
-
-        log = os.path.join(tree, "DBG.LOG")
-        text = open(log, errors="replace").read() if os.path.exists(log) else ""
-
-        # A jt987 miss is the failure this test exists to catch, and it names
-        # the resource — surface it rather than just "no menu marker".
-        missed = [l for l in text.splitlines() if "jt987:" in l]
-        assert "menu: modal up" in text, (
-            "mono did not reach the main menu.\n"
-            + ("Unloadable resources:\n  " + "\n  ".join(missed)
-               if missed else "No jt987 misses; see the tail below.\n"
-               + "\n".join(text.splitlines()[-15:])))
+    # A jt987 miss is the failure this test exists to catch, and it names
+    # the resource — surface it rather than just "no menu marker".
+    missed = [l for l in text.splitlines() if "jt987:" in l]
+    assert "menu: modal up" in text, (
+        "mono did not reach the main menu.\n"
+        + ("Unloadable resources:\n  " + "\n  ".join(missed)
+           if missed else "No jt987 misses; see the tail below.\n"
+           + hb.tail(text)))

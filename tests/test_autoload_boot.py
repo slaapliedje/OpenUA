@@ -8,8 +8,8 @@ the dungeon's clut 129 leaves the text indices grey-on-grey). Nothing crashed
 and nothing logged — it just looked like a font bug. A log assertion cannot
 see that, so the happy-path case also LOOKS at the frame: it counts the cyan
 pixels of the roster's selected-name text, which the grey-on-grey failure
-wipes out (measured 1032 with the palette, 140 without — and those 140 are the
-shield cursor, not text).
+wipes out (CYAN_OK below is a healthy frame; the shield cursor alone is a
+few hundred).
 
 Three cases, one boot each:
 
@@ -21,74 +21,45 @@ The middle case is the one that guards the interesting invariant: ua_main only
 skips the menu when the slot actually opens, so a dud configuration must not
 strand the player in a menu-less Training Hall.
 
+Each boot is a Hatari of its own on a private tree (tests/hatari_boot.py):
+HEIRS current, save B staged; nothing is written into data/work/gamedata,
+and no other Hatari on the machine is touched.
+
 Marked slow: three emulator boots. Run with `make test-slow`.
 """
 import os
-import subprocess
 
 import pytest
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GAMEDATA = os.path.join(REPO, "data", "work", "gamedata")
-DRIVER = os.path.join(REPO, ".claude", "skills", "run-falcon-port", "driver.sh")
-AUTOLOAD = os.path.join(GAMEDATA, "autoload.dat")
-DBGLOG = os.path.join(GAMEDATA, "DBG.LOG")
+import hatari_boot as hb
+
+DESIGN = "HEIRS.DSN"
+SAVE = os.path.join(hb.GAMEDATA, DESIGN, "SavGamB.csv")
+PRG = os.path.join(hb.REPO, "frua.prg")
+CYAN_OK = 976     # a healthy frame (Hatari screenshot, 690x566)
+CYAN_MIN = 400
 
 pytestmark = pytest.mark.slow
 
 
 def _requirements():
-    if not os.path.isfile(os.path.join(REPO, "frua.prg")):
+    if hb.HATARI is None:
+        return "hatari not installed"
+    if not os.path.isfile(PRG):
         return "frua.prg not built"
-    if not os.path.isdir(GAMEDATA):
-        return "game data not staged (data/work/gamedata)"
-    if not os.path.isfile(DRIVER):
-        return "hatari driver missing"
+    if not os.path.exists(SAVE):
+        return "game data not staged (data/work/gamedata, HEIRS.DSN save B)"
+    if not os.path.exists(hb.tos_of(hb.falcon_args())):
+        return "no Falcon TOS image"
     return None
 
 
-def _current_design():
-    """The design name start.dat points at, e.g. 'KOBOLD.DSN'."""
-    path = os.path.join(GAMEDATA, "start.dat")
-    if not os.path.exists(path):
-        return ""
-    return open(path, "rb").read(34).split(b"\0")[0].decode("latin-1")
-
-
-def _saved_slots():
-    """Slot letters that exist for the current design."""
-    d = os.path.join(GAMEDATA, _current_design())
-    if not os.path.isdir(d):
-        d = GAMEDATA
-    return sorted(n[6].upper() for n in os.listdir(d)
-                  if n.lower().startswith("savgam") and n.lower().endswith(".csv"))
-
-
-def _env():
-    env = dict(os.environ)
-    env.pop("DISPLAY", None)               # never land on the user's desktop
-    return env
-
-
-def _boot(seconds=45):
-    """Boot, wait, return the log. Never waits on `menu: modal up` — with the
-    option armed that marker never comes, which is the whole point."""
-    env = _env()
-    subprocess.run(["pkill", "-9", "-x", "hatari"], check=False)
-    for f in (DBGLOG,):
-        if os.path.exists(f):
-            os.remove(f)
-    try:
-        subprocess.run([DRIVER, "start"], cwd=REPO, env=env, timeout=seconds,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-    except subprocess.TimeoutExpired:
-        pass                               # expected when the menus are skipped
-    log = open(DBGLOG, errors="replace").read() if os.path.exists(DBGLOG) else ""
-    return log
-
-
-def _stop():
-    subprocess.run(["pkill", "-9", "-x", "hatari"], check=False)
+def _boot(tmp_path, autoload, markers, **kw):
+    tree = tmp_path / "gd"
+    tree.mkdir()
+    hb.make_tree(str(tree), PRG, design=DESIGN, autoload=autoload,
+                 save_from=SAVE if autoload == "B" else None)
+    return hb.boot(str(tree), hb.falcon_args(), markers, str(tmp_path), **kw)
 
 
 def _cyan_pixels(png):
@@ -96,72 +67,46 @@ def _cyan_pixels(png):
 
     This is the one thing the missing-UI-palette failure destroys while leaving
     everything else looking right: the dungeon clut overwrites the low text
-    indices, so names/coords/labels come out grey-on-grey. Crops the Hatari
-    status bar (bottom) and title area (top) so only the emulated screen counts.
-    Measured on this fixture: 1032 healthy, 140 broken (the shield cursor).
+    indices, so names/coords/labels come out grey-on-grey.
     """
     from PIL import Image
 
     im = Image.open(png).convert("RGB")
-    w, h = im.size
-    im = im.crop((0, 40, w, h - 60))
-    return sum(1 for r, g, b in im.getdata() if b > 140 and g > 120 and r < 110)
+    px = im.tobytes()
+    return sum(1 for i in range(0, len(px), 3)
+               if px[i + 2] > 140 and px[i + 1] > 120 and px[i] < 110)
 
 
 @pytest.fixture
-def restore_autoload():
-    """Always leave the tree as we found it — an armed autoload.dat would
-    silently change what every other harness run boots into."""
-    had = os.path.exists(AUTOLOAD)
-    prev = open(AUTOLOAD, "rb").read() if had else None
-    yield
-    _stop()
-    if had:
-        open(AUTOLOAD, "wb").write(prev)
-    elif os.path.exists(AUTOLOAD):
-        os.remove(AUTOLOAD)
-
-
-def test_armed_autoload_resumes_without_keystrokes(restore_autoload, tmp_path):
+def need():
     reason = _requirements()
     if reason:
         pytest.skip(reason)
-    slots = _saved_slots()
-    if not slots:
-        pytest.skip("no SavGam*.csv staged for the current design")
 
-    open(AUTOLOAD, "wb").write(slots[0].encode())
-    log = _boot()
+
+def test_armed_autoload_resumes_without_keystrokes(need, tmp_path):
+    log, png = _boot(tmp_path, "B", ["autoload: resumed"], settle_s=30,
+                     shoot=True)
 
     assert "autoload: resumed" in log, (
-        "autoload.dat armed with slot %s but the engine did not resume.\n%s"
-        % (slots[0], "\n".join(log.splitlines()[-15:])))
+        "autoload.dat armed with slot B but the engine did not resume.\n"
+        + hb.tail(log))
     assert "menu: modal up" not in log, (
         "the menus were supposed to be skipped, but a modal came up")
 
     pytest.importorskip("PIL", reason="Pillow needed for the frame check")
-    shot = str(tmp_path / "autoload.png")
-    subprocess.run([DRIVER, "shots", shot], cwd=REPO, env=_env(), timeout=180,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-    assert os.path.exists(shot), "no screenshot captured"
-    cyan = _cyan_pixels(shot)
-    assert cyan > 400, (
+    assert png, "no screenshot captured"
+    hb.keep(png, "autoload.png")
+    cyan = _cyan_pixels(png)
+    assert cyan > CYAN_MIN, (
         "the play screen came up with no readable HUD text (%d cyan pixels, "
-        "healthy is ~1032). That is the missing-UI-palette failure: skipping "
+        "healthy is ~%d). That is the missing-UI-palette failure: skipping "
         "the main menu skipped load_menu_ui, so port_hud_text_clut bails and "
-        "the roster/coords/labels render grey-on-grey." % cyan)
+        "the roster/coords/labels render grey-on-grey." % (cyan, CYAN_OK))
 
 
-def test_dead_slot_falls_back_to_the_faithful_menu(restore_autoload):
-    reason = _requirements()
-    if reason:
-        pytest.skip(reason)
-    dead = next((c for c in "ABCDEFGHIJ" if c not in _saved_slots()), None)
-    if dead is None:
-        pytest.skip("every slot A-J exists — no dead slot to point at")
-
-    open(AUTOLOAD, "wb").write(dead.encode())
-    log = _boot(seconds=120)
+def test_dead_slot_falls_back_to_the_faithful_menu(need, tmp_path):
+    log, _ = _boot(tmp_path, "J", ["menu: modal up"])
 
     assert "autoload: no such slot" in log, "the dead slot was not reported"
     assert "menu: modal up" in log, (
@@ -169,14 +114,8 @@ def test_dead_slot_falls_back_to_the_faithful_menu(restore_autoload):
         "player lands in a Training Hall with no menu behind it")
 
 
-def test_unarmed_boot_is_unchanged(restore_autoload):
-    reason = _requirements()
-    if reason:
-        pytest.skip(reason)
-    if os.path.exists(AUTOLOAD):
-        os.remove(AUTOLOAD)
-
-    log = _boot(seconds=120)
+def test_unarmed_boot_is_unchanged(need, tmp_path):
+    log, _ = _boot(tmp_path, None, ["menu: modal up"])
 
     assert "menu: modal up" in log, "the default boot no longer reaches the menu"
     assert "autoload:" not in log, "the option logged despite not being armed"
