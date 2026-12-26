@@ -61,11 +61,21 @@ static uint64_t s_pit0;
 
 uint32_t host_ms(void)
 {
+	static uint32_t last;
+	uint32_t ms;
+
 	if (s_pit0 == 0)
 		s_pit0 = pit_now();
 	/* 1193182 PIT counts a second; past midnight the BIOS count resets,
 	 * which a session that long can live with */
-	return (uint32_t)((pit_now() - s_pit0) * 1000u / 1193182u);
+	ms = (uint32_t)((pit_now() - s_pit0) * 1000u / 1193182u);
+	/* Never backwards. If the counter reloads after it is latched but
+	 * before the BIOS has counted that tick (interrupts are off while we
+	 * read), the reading is a tick (55 ms) early: hold the last time. */
+	if ((int32_t)(ms - last) < 0)
+		return last;
+	last = ms;
+	return ms;
 }
 
 /* --- the screen ------------------------------------------------------------ */
@@ -342,6 +352,7 @@ void input_pump(void)
 	uint32_t now = host_ms();
 
 	scripted(now);
+	audio_poll();
 	if (now != last) {
 		last = now;
 		read_keys();

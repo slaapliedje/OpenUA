@@ -35,6 +35,8 @@ long audio_open(int rate, int channels);
 void audio_write(uint32_t guest, uint32_t bytes);
 long audio_queued(void);
 void audio_close(void);
+void audio_poll(void);		/* DOS: keeps the card's loop in step */
+void audio_stats(FILE *f);	/* DOS: UAVM_STATS */
 
 /* guest memory */
 extern uint8_t  *g_ram;

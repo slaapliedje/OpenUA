@@ -15,6 +15,7 @@
  * gives (about 22 kHz). The card is BLASTER's (A220 I5 D1 if unset); only
  * the 8-bit DMA channels 0, 1 and 3 are used. UAVM_NOSOUND=1 runs silent.
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <conio.h>
@@ -31,6 +32,9 @@ static uint32_t s_rate;
 static uint32_t s_wp;			/* write position in the ring */
 static uint32_t s_pp;			/* last play position read */
 static uint64_t s_written, s_played;	/* card bytes, since the open */
+static uint64_t s_silent;		/* silence laid up to here (>= s_written) */
+static uint32_t s_poll_ms;		/* when catch_up last read the card */
+static uint64_t s_offered, s_dropped, s_dry, s_queries, s_jumps;	/* UAVM_STATS */
 static int      s_pic_was;
 
 static const int k_dma_addr[4]  = { 0x00, 0x02, 0x04, 0x06 };
@@ -147,26 +151,66 @@ static uint32_t dma_pos(void)
 	return (uint32_t)(RING - 1 - (b & 0xffff)) % RING;
 }
 
+/* Card bytes a second. */
+static uint32_t bytes_per_s(void)
+{
+	return s_sb16 ? s_rate * 2u : s_rate;
+}
+
 /* Catch up with the card: count what it has played, acknowledge it, and
- * if the queue ran dry, start again at the play position. Then keep a
- * stretch of silence ahead of the last sound written. */
+ * if the queue ran dry, start again at the play position. Then keep the
+ * whole free part of the ring silent, so that a queue left dry (the
+ * guest stops writing, and asking, once nothing is audible) plays
+ * silence and never the ring's old sound round and round. Run from the
+ * host's main loop as well as from every write and query
+ * (audio_poll), so it never stops while the card plays. */
 static void catch_up(void)
 {
-	uint32_t pp, i, n;
+	uint32_t pp, now = host_ms(), delta;
+	uint64_t end, a;
 
 	pp = dma_pos();
-	s_played += (pp - s_pp + RING) % RING;
+	delta = (pp - s_pp + RING) % RING;
+	if (s_poll_ms != 0 && (int32_t)(now - s_poll_ms) > 200) {
+		/* long enough to have gone round: whole rings by the clock */
+		uint64_t by_clock = (uint64_t)(now - s_poll_ms) * bytes_per_s() / 1000u;
+
+		if (by_clock > delta) {
+			uint32_t k = (uint32_t)(((by_clock - delta) + RING / 2) / RING);
+			delta += k * RING;
+			s_jumps += k;
+		}
+	}
+	s_poll_ms = now;
+	s_played += delta;
 	s_pp = pp;
 	(void)inp(s_base + 0xe);		/* 8-bit acknowledge */
 	if (s_written < s_played) {		/* ran dry */
+		s_dry++;
 		s_written = s_played;
 		s_wp = pp;
 	}
-	n = RING / 4;
-	if (n > RING - (uint32_t)(s_written - s_played))
-		n = RING - (uint32_t)(s_written - s_played);
-	for (i = 0; i < n; i++)
-		s_ring[(s_wp + i) % RING] = s_sb16 ? 0x00 : 0x80;
+	if (s_silent < s_written)
+		s_silent = s_written;
+	end = s_played + RING - 64;		/* never onto what the card is reading */
+	for (a = s_silent; a < end; a++)
+		s_ring[(uint32_t)a & (RING - 1)] = s_sb16 ? 0x00 : 0x80;	/* RING: a power of 2 */
+	if (end > s_silent)
+		s_silent = end;
+}
+
+void audio_stats(FILE *f)
+{
+	fprintf(f, "audio: offered %lu, dropped %lu, played %lu card bytes, "
+	        "%lu dry, %lu queries, %lu clock jumps\n",
+	        (unsigned long)s_offered, (unsigned long)s_dropped, (unsigned long)s_played,
+	        (unsigned long)s_dry, (unsigned long)s_queries, (unsigned long)s_jumps);
+}
+
+void audio_poll(void)
+{
+	if (s_open)
+		catch_up();
 }
 
 long audio_open(int rate, int channels)
@@ -220,7 +264,8 @@ long audio_open(int rate, int channels)
 		(void)dsp_write(0x1c);		/* 8-bit auto-init */
 	}
 	s_wp = s_pp = 0;
-	s_written = s_played = 0;
+	s_written = s_played = s_silent = 0;
+	s_poll_ms = 0;
 	s_open = 1;
 	atexit(audio_close);
 	return (long)s_rate;
@@ -234,10 +279,13 @@ void audio_write(uint32_t guest, uint32_t bytes)
 	if (!s_open || bytes == 0 || !in_ram(guest, bytes))
 		return;
 	src = g_ram + guest;
+	s_offered += bytes;
 	catch_up();
 	room = RING - (uint32_t)(s_written - s_played) - 64;	/* never onto the card */
-	if ((int32_t)room <= 0)
+	if ((int32_t)room <= 0) {
+		s_dropped += bytes;
 		return;
+	}
 	if (s_sb16) {
 		n = bytes & ~1u;
 		if (n > room)
@@ -253,6 +301,7 @@ void audio_write(uint32_t guest, uint32_t bytes)
 			s_ring[(s_wp + i) % RING] = (uint8_t)(m + 128);
 		}
 	}
+	s_dropped += bytes - (s_sb16 ? n : n * 2);
 	s_wp = (s_wp + n) % RING;
 	s_written += n;
 	catch_up();
@@ -265,6 +314,7 @@ long audio_queued(void)
 
 	if (!s_open)
 		return 0;
+	s_queries++;
 	catch_up();
 	q = (long)(s_written - s_played);
 	return s_sb16 ? q : q * 2;
@@ -274,6 +324,14 @@ void audio_close(void)
 {
 	if (!s_open)
 		return;
+	if (getenv("UAVM_RINGDUMP") != NULL) {	/* the loop as the card last had it */
+		FILE *f = fopen(getenv("UAVM_RINGDUMP"), "wb");
+		if (f != NULL) {
+			catch_up();
+			fwrite(s_ring, 1, RING, f);
+			fclose(f);
+		}
+	}
 	s_open = 0;
 	(void)dsp_write(s_sb16 ? 0xda : 0xd0);	/* end auto-init / halt */
 	(void)dsp_write(0xd3);			/* speaker off */

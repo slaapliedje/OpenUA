@@ -333,6 +333,7 @@ static void vm_stats(void)
 	if ((f = fopen("UAVMSTAT.TXT", "a")) == NULL)
 		return;
 	fprintf(f, "at %u ms, pc %08x\n", (unsigned)host_ms(), (unsigned)reg(M68K_REG_PC));
+	audio_stats(f);
 #endif
 	fprintf(f, "uavm: %lu million 68k cycles in %u ms, %u ms of it idle\n",
 	        (unsigned long)(s_cycles / 1000000u), (unsigned)host_ms(), (unsigned)s_idle_ms);
