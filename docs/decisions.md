@@ -2425,4 +2425,11 @@ run by the tos-x64 session under TOS/x86's own DOS layer, not plain DOS)
 HEIRS resumed and walked; silent busy speed 7.4 to 9.3 million, about half
 a Falcon. The first sound-on run there found two bugs (b0367a7a): the DMA
 loop replayed old sound once the music stopped, and the DOS clock could
-run 55 ms back, which also inflated the sound-on speed figures.
+run 55 ms back, which also inflated the sound-on speed figures. Later
+fixes, each measured there: fewer PIT, DMA and BIOS reads (fde822b4);
+Musashi's per-instruction register copy for bus-error rollback, half of
+the run time, off for uavm (fdcd489f); file opens that stat the name
+instead of reading the folder, and the card fed during loads (33a29703).
+After them K6TEST's three minutes with sound: busy 19.6 s, 17.6 million
+68k cycles a second (more than a Falcon), no clock gaps, the guest's
+music all played (2.73 MB offered, none dropped), 14 underruns.
