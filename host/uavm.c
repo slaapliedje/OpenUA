@@ -312,6 +312,14 @@ static uint32_t s_spin_tick, s_spin_n;
 
 static unsigned long s_vmcount[32];
 static uint64_t s_cycles;		/* 68k cycles run, for UAVM_STATS */
+static int s_in_slice;			/* inside m68k_execute */
+
+/* 68k cycles run so far, the current slice included: the DOS clock
+ * reads the timer chip again only once the guest has run a while. */
+uint64_t vm_cycle_count(void)
+{
+	return s_cycles + (s_in_slice ? (uint64_t)m68k_cycles_run() : 0u);
+}
 static uint32_t s_idle_ms;		/* of which waiting for the next tick */
 static uint64_t s_busy_cycles;		/* in slices that never waited ... */
 static uint32_t s_busy_ms;		/* ... and the time they took */
@@ -743,8 +751,11 @@ int main(int argc, char **argv)
 
 	while (!g_quit) {
 		uint32_t t0 = host_ms(), idle0 = s_idle_ms;
-		int cyc = m68k_execute(200000);
+		int cyc;
 
+		s_in_slice = 1;
+		cyc = m68k_execute(200000);
+		s_in_slice = 0;
 		s_cycles += (uint64_t)cyc;
 		if (s_idle_ms == idle0) {	/* a slice that never waited */
 			s_busy_cycles += (uint64_t)cyc;

@@ -74,6 +74,7 @@ void guest_str(uint32_t a, char *out, size_t n);
 
 /* the clock */
 uint32_t host_ms(void);
+uint64_t vm_cycle_count(void);	/* 68k cycles so far (uavm.c) */
 
 /* gemdos.c */
 void     gemdos_init(const char *root);

@@ -58,24 +58,64 @@ static uint64_t pit_now(void)
 }
 
 static uint64_t s_pit0;
+static uint32_t s_ms_last;		/* the last reading, never run back */
+static uint64_t s_ms_cyc;		/* vm_cycle_count() at that reading */
 
-uint32_t host_ms(void)
+/* Channel 0 in mode 2 (rate generator, divisor 65536: the BIOS's own rate)
+ * so the count runs down once a tick. Many BIOSes leave it in mode 3,
+ * where it runs down by two, twice a tick, and pit_now would be wrong.
+ * Put back as mode 3 at exit. */
+static void pit_restore(void)
 {
-	static uint32_t last;
+	_disable();
+	outp(0x43, 0x36);
+	outp(0x40, 0);
+	outp(0x40, 0);
+	_enable();
+}
+
+static void pit_setup(void)
+{
+	_disable();
+	outp(0x43, 0x34);
+	outp(0x40, 0);
+	outp(0x40, 0);
+	_enable();
+	atexit(pit_restore);
+}
+
+/* The time from the timer chip. Slow: port reads, and on a DOS extender or
+ * a V86 layer each one may trap. */
+static uint32_t host_ms_exact(void)
+{
 	uint32_t ms;
 
-	if (s_pit0 == 0)
+	if (s_pit0 == 0) {
+		pit_setup();
 		s_pit0 = pit_now();
+	}
 	/* 1193182 PIT counts a second; past midnight the BIOS count resets,
 	 * which a session that long can live with */
 	ms = (uint32_t)((pit_now() - s_pit0) * 1000u / 1193182u);
 	/* Never backwards. If the counter reloads after it is latched but
 	 * before the BIOS has counted that tick (interrupts are off while we
 	 * read), the reading is a tick (55 ms) early: hold the last time. */
-	if ((int32_t)(ms - last) < 0)
-		return last;
-	last = ms;
-	return ms;
+	if ((int32_t)(ms - s_ms_last) > 0)
+		s_ms_last = ms;
+	s_ms_cyc = vm_cycle_count();
+	return s_ms_last;
+}
+
+/* The time, read from the chip again only once the guest has run about
+ * a millisecond of 68k cycles since the last reading: the engine asks
+ * for the time (and _hz_200) thousands of times a second. */
+#define MS_CYCLES 10000u
+
+uint32_t host_ms(void)
+{
+	if (s_pit0 != 0 && vm_cycle_count() - s_ms_cyc < MS_CYCLES)
+		return s_ms_last;
+	return host_ms_exact();
 }
 
 /* --- the screen ------------------------------------------------------------ */
@@ -348,13 +388,18 @@ static void scripted(uint32_t now)
 
 void input_pump(void)
 {
-	static uint32_t last;
+	static uint32_t last_in, last_snd;
 	uint32_t now = host_ms();
 
 	scripted(now);
-	audio_poll();
-	if (now != last) {
-		last = now;
+	/* the keyboard, the mouse and the card every few ms, not on every
+	 * call: each is a BIOS call or port reads */
+	if (now - last_snd >= 2) {
+		last_snd = now;
+		audio_poll();
+	}
+	if (now - last_in >= 4) {
+		last_in = now;
 		read_keys();
 		read_mouse();
 	}
@@ -365,7 +410,7 @@ void input_pump(void)
 void host_idle_until(uint32_t ms)
 {
 	/* DOS has nothing else to run: wait here, watching the keys */
-	while ((int32_t)(ms - host_ms()) > 0 && !g_quit) {
+	while ((int32_t)(ms - host_ms_exact()) > 0 && !g_quit) {
 		input_pump();
 		if (s_head != s_tail || s_click)
 			break;
