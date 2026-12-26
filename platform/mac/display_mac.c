@@ -22,6 +22,7 @@
 #include "mac_tb.h"
 #include "display.h"
 #include "dbglog.h"
+#include "monolevel.h"	/* a palette entry's grey level, shared with ST High */
 
 static unsigned char *s_chunky;
 static dsp_surface_t  s_surface;
@@ -33,7 +34,9 @@ static int            s_pal_dirty;
 static int            s_mono;		/* the 1-bit path */
 static short          s_scale = MAC_SCALE;
 static BitMap         s_bm;		/* the dithered frame */
-static unsigned char  s_lum[256];
+static unsigned char  s_lvl[256];	/* each entry's level, 0..16 (monolevel.h) */
+static unsigned char  s_rgb[256][3];
+static int            s_frame_up;	/* entries 16..31 = the stone frame */
 /* s_pat[i][y&3] = the 4-pixel pattern of entry i on output row y, bit 3
  * the leftmost (x&3 == 0); 1 = black. */
 static unsigned char  s_pat[256][4];
@@ -53,7 +56,7 @@ static void mono_entry(short i)
 		unsigned char m = 0;
 
 		for (x = 0; x < 4; x++)
-			if (s_lum[i] < (k_bayer[y][x] * 16 + 8))
+			if (s_lvl[i] <= k_bayer[y][x])
 				m |= (unsigned char)(8 >> x);
 		s_pat[i][y] = m;
 	}
@@ -270,14 +273,28 @@ static void mac_set_palette(const dsp_color_t *colors, short first, short count)
 	if (first + count > 256)
 		count = (short)(256 - first);
 	if (s_mono) {
-		for (i = 0; i < count; i++) {
-			/* brightness, then contrast 1.8 about mid-grey: the
-			 * light-grey labels go solid on FRUA's grey panels */
-			long l = (colors[i].r * 30L + colors[i].g * 59L
-			          + colors[i].b * 11L) / 100;
+		/* each entry's level by monolevel.h: the Mac's own B&W chrome
+		 * for the frame and text entries while the frame is up, the
+		 * photographic dither for the rest */
+		int up;
 
-			l = (l - 128) * 9 / 5 + 128;
-			s_lum[first + i] = (unsigned char)(l < 0 ? 0 : l > 255 ? 255 : l);
+		for (i = 0; i < count; i++) {
+			s_rgb[first + i][0] = (unsigned char)colors[i].r;
+			s_rgb[first + i][1] = (unsigned char)colors[i].g;
+			s_rgb[first + i][2] = (unsigned char)colors[i].b;
+		}
+		up = mono_frame_up((const unsigned char (*)[3])s_rgb);
+		if (up != s_frame_up) {
+			s_frame_up = up;
+			for (i = 0; i < 32; i++) {
+				s_lvl[i] = (unsigned char)mono_level(i,
+				    (const unsigned char (*)[3])s_rgb, up);
+				mono_entry(i);
+			}
+		}
+		for (i = 0; i < count; i++) {
+			s_lvl[first + i] = (unsigned char)mono_level(first + i,
+			    (const unsigned char (*)[3])s_rgb, up);
 			mono_entry((short)(first + i));
 		}
 		s_pal_dirty = 1;
