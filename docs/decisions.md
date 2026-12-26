@@ -2420,4 +2420,9 @@ Sound is not there yet. Busy speed, in 68k cycles a second (a Falcon's
 x86-64 runs the same code at 645 million. So a PC needs DOSBox's 300,000
 or more to play at about the Falcon's pace; how that maps to real CPUs is
 for a real PC to say, since DOSBox cycles are only roughly a CPU speed.
-Watcom's -O3 gained nothing over -O2.
+Watcom's -O3 gained nothing over -O2. On a real AMD K6-2 550 (2026-12-26,
+run by the tos-x64 session under TOS/x86's own DOS layer, not plain DOS)
+HEIRS resumed and walked; silent busy speed 7.4 to 9.3 million, about half
+a Falcon. The first sound-on run there found two bugs (b0367a7a): the DMA
+loop replayed old sound once the music stopped, and the DOS clock could
+run 55 ms back, which also inflated the sound-on speed figures.
