@@ -2407,3 +2407,17 @@ measured in DOSBox and on real hardware before anything ships. A 386 or
 **First milestone.** uavm built with DJGPP boots `openua.vm` to FRUA's main
 menu in DOSBox in mode 13h and answers keys; then its speed on a cycle-
 limited DOSBox, to say what PC it needs.
+
+**Milestone reached (2026-12-25).** Built with Open Watcom under DOS/32A
+rather than DJGPP, which was already installed here (`make -C host
+DOS=1`, `host/video_dos.c`); nothing in the decision depends on the
+compiler. In DOSBox-X it boots HEIRS to the main menu, takes typed keys
+and mouse clicks, and resumes a save into the walk, which turns and steps.
+Sound is not there yet. Busy speed, in 68k cycles a second (a Falcon's
+16 MHz 68030 is the yardstick): DOSBox's dynamic core at max on this PC
+25 million; fixed 300,000 DOSBox cycles 9.7 million; 100,000 3.2 million;
+30,000 1 million (the boot did not finish in its 110 s). Native Linux
+x86-64 runs the same code at 645 million. So a PC needs DOSBox's 300,000
+or more to play at about the Falcon's pace; how that maps to real CPUs is
+for a real PC to say, since DOSBox cycles are only roughly a CPU speed.
+Watcom's -O3 gained nothing over -O2.

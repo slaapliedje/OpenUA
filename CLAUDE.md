@@ -333,6 +333,24 @@ go in the game folder. Test it in the shared Windows VM (`winvm`; it has
 no sound device). CI builds and starts uavm on Linux x86-64/ARM64 and
 macOS ARM64; it has never PLAYED on a Mac. F12 is the screenshot key.
 
+## DOS (ADR-0029)
+
+`make -C host DOS=1` builds host/UAVM.EXE with Open Watcom
+(~/dev/toolchains/watcom; `WATCOM`), 32-bit under DOS/32A: run
+`DOS32A.EXE UAVM.EXE` (dos32a.exe from Watcom's binw) beside the game
+data and openua.vm. host/video_dos.c replaces SDL: mode 13h is the
+engine's frame, keys from the BIOS (set-1 scancodes are the ST's), the
+mouse from INT 33h, the clock from the BIOS tick plus the PIT. No sound
+yet. Watcom has no -include or function-like -D: Musashi's settings come
+from host/uavm_dos.h through -fi. Test in DOSBox-X on a private Xvfb
+(cputype pentium: an -march=i686 build does not start): UAVM_KEYS,
+UAVM_SHOTS=ms,... (SHOTn.PPM), UAVM_QUIT=ms and UAVM_ERRFILE (stderr to a
+file) in the autoexec. xdotool clicks must be XTest (`xdotool click`,
+not `--window`, which SDL ignores). UAVM_STATS prints the busy speed:
+about 25 million 68k cycles a second at DOSBox max here, 9.7 million at
+300,000 cycles. FRUA's title screens wait for a key: a scripted key sent
+before the menu is spent on them.
+
 ## The Mac 68k (ADR-0028)
 
 `make MACHINE=mac mac-app` builds the same engine and shim with Retro68
