@@ -9,12 +9,15 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <SDL.h>
 
 #include "uavm.h"
 
 static SDL_AudioDeviceID s_dev;
 static FILE *s_rec;
+static int s_rate, s_channels;
+static int8_t s_mixbuf[16384];
 
 long audio_open(int rate, int channels)
 {
@@ -42,6 +45,8 @@ long audio_open(int rate, int channels)
 	if (getenv("UAVM_SNDREC") != NULL)
 		s_rec = fopen(getenv("UAVM_SNDREC"), "wb");
 	SDL_PauseAudioDevice(s_dev, 0);
+	s_rate = rate;
+	s_channels = channels;
 	return rate;
 }
 
@@ -49,9 +54,21 @@ void audio_write(uint32_t guest, uint32_t bytes)
 {
 	if (s_dev == 0 || bytes == 0 || !in_ram(guest, bytes))
 		return;
-	SDL_QueueAudio(s_dev, g_ram + guest, bytes);
-	if (s_rec != NULL)
-		fwrite(g_ram + guest, 1, bytes, s_rec), fflush(s_rec);
+	/* the AdLib music (opl.c) added in, a piece at a time */
+	while (bytes > 0) {
+		uint32_t n = bytes < sizeof s_mixbuf ? bytes : (uint32_t)sizeof s_mixbuf;
+
+		n -= n % (uint32_t)s_channels;
+		if (n == 0)
+			break;
+		memcpy(s_mixbuf, g_ram + guest, n);
+		opl_mix(s_mixbuf, n / (uint32_t)s_channels, s_channels, s_rate);
+		SDL_QueueAudio(s_dev, s_mixbuf, n);
+		if (s_rec != NULL)
+			fwrite(s_mixbuf, 1, n, s_rec), fflush(s_rec);
+		guest += n;
+		bytes -= n;
+	}
 }
 
 long audio_queued(void)

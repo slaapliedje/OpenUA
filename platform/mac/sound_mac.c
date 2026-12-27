@@ -281,6 +281,7 @@ void plat_sound_set_vbl_hook(void (*fn)(void))
 /* No MIDI port. */
 int  plat_midi_init(void) { return 0; }
 int  plat_midi_enabled(void) { return 0; }
+int  plat_midi_adlib(void) { return 0; }
 int  plat_midi_song(const unsigned char *xmi, long len) { (void)xmi; (void)len; return 0; }
 void plat_midi_stop(void) { }
 void plat_midi_mute(int muted) { (void)muted; }

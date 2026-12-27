@@ -211,7 +211,7 @@ static int empty(void)
 
 int midi_busy(void)
 {
-	return !empty();
+	return !empty() || opl_busy();
 }
 
 /* n guest bytes into the queue, each stamped with its time. Returns the
@@ -263,6 +263,7 @@ void midi_pump(void)
 	uint32_t now;
 	int n = 0;
 
+	opl_pump();
 	if (empty())
 		return;
 	now = host_ms();

@@ -28811,13 +28811,19 @@ static int port_music_midi(short n)
 {
 	static const unsigned char slot_q[8] = { 1, 2, 0, 0, 0, 0, 0, 3 };
 	static const char *const  stem[3]   = { "RODQ", "DQKQ", "DQK" };
+	static const char *const  fm[1]     = { "ADDQ" };   /* music=adlib: the AdLib arrangement */
+	const char *const *stems = stem;
 	const char   *dsn = (const char *)g_a5_buf(-31336);
 	unsigned char p[256];
-	int           q, s, pass, k = 0;
+	int           q, s, pass, k = 0, nstem = 3;
 
 	if (!SndMidiEnabled() || n < 0 || n > 7 || (q = slot_q[n]) == 0)
 		return 0;
-	for (s = 0; s < 3; s++) {
+	if (SndMidiAdlib()) {
+		stems = fm;
+		nstem = 1;
+	}
+	for (s = 0; s < nstem; s++) {
 		for (pass = 0; pass < 2; pass++) {      /* the design, then the root */
 			short refnum;
 			long  len = 0, count;
@@ -28832,8 +28838,8 @@ static int port_music_midi(short n)
 				k = (int)dl;
 				p[1 + k++] = ':';               /* HFS separator (jt431) */
 			}
-			memcpy(p + 1 + k, stem[s], strlen(stem[s]));
-			k += (int)strlen(stem[s]);
+			memcpy(p + 1 + k, stems[s], strlen(stems[s]));
+			k += (int)strlen(stems[s]);
 			p[1 + k++] = (unsigned char)('0' + q);
 			memcpy(p + 1 + k, ".XMI", 4);
 			k += 4;

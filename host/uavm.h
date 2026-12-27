@@ -28,7 +28,8 @@ enum {
 	VM_MOUSE_BTN, VM_MOUSE_TAKE, VM_DATETIME, VM_ALERT, VM_MS,
 	VM_INPUT_INIT, VM_DISPLAY_SHUTDOWN, VM_MEM_FREE,
 	VM_AUDIO_OPEN, VM_AUDIO_WRITE, VM_AUDIO_QUEUED,
-	VM_MIDI_OPEN, VM_MIDI_WRITE, VM_MIDI_DISCARD
+	VM_MIDI_OPEN, VM_MIDI_WRITE, VM_MIDI_DISCARD,
+	VM_OPL_OPEN, VM_OPL_SONG, VM_OPL_STOP, VM_OPL_MUTE
 };
 
 /* audio.c */
@@ -48,6 +49,16 @@ void midi_pump(void);		/* send what is due: call often */
 int  midi_busy(void);		/* something waits to be sent */
 void midi_close(void);
 void midi_stats(FILE *f);
+/* AdLib music (opl.c): the song played through the AIL Ad Lib driver */
+long opl_open(uint32_t bank, uint32_t len);	/* INSTR.AD; 1 a chip, 2 emulated in the sound */
+long opl_song(uint32_t xmi, uint32_t len);	/* 0 = playing */
+void opl_stop(void);
+void opl_mute(int muted);
+void opl_pump(void);		/* DOS: the writes that are due */
+int  opl_busy(void);
+void opl_mix(int8_t *s, uint32_t frames, int channels, int rate);	/* not DOS */
+void opl_close(void);
+void opl_stats(FILE *f);
 
 /* guest memory */
 extern uint8_t  *g_ram;

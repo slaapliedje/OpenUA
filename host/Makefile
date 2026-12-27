@@ -62,7 +62,13 @@ HOSTOBJ := $(B)/video_dos.o $(B)/audio_dos.o
 else
 HOSTOBJ := $(B)/video.o $(B)/audio.o
 endif
-OBJ := $(B)/uavm.o $(B)/gemdos.o $(B)/midi.o $(HOSTOBJ) \
+# AdLib music: adlconvert's AIL Ad Lib driver, and off DOS its Nuked OPL3
+ADL    := ../third_party/adlconvert
+ADLOBJ := $(B)/adl_gtl.o $(B)/adl_xmidi.o $(B)/adl_ailopl.o $(B)/adl_stream.o
+ifneq ($(DOS),1)
+ADLOBJ += $(B)/adl_opl3.o
+endif
+OBJ := $(B)/uavm.o $(B)/gemdos.o $(B)/midi.o $(B)/opl.o $(ADLOBJ) $(HOSTOBJ) \
        $(B)/m68kcpu.o $(B)/m68kops.o $(B)/m68kdasm.o $(B)/softfloat.o
 
 $(EXE): $(OBJ)
@@ -85,6 +91,13 @@ $(B)/m68kdasm.o: $(MUSASHI)/m68kdasm.c
 	$(CC) $(CFLAGS) -w -c -o $@ $<
 $(B)/softfloat.o: $(MUSASHI)/softfloat/softfloat.c
 	$(CC) $(CFLAGS) -w -c -o $@ $<
+
+$(B)/adl_opl3.o: $(ADL)/third_party/nuked-opl3/opl3.c | $(B)
+	$(CC) $(CFLAGS) -w -c -o $@ $<
+$(B)/adl_%.o: $(ADL)/src/%.c | $(B)
+	$(CC) $(CFLAGS) -w -c -o $@ $<
+$(B)/opl.o: opl.c uavm.h $(B)/m68kops.h
+	$(CC) $(CFLAGS) -I$(ADL)/src -I$(ADL)/third_party/nuked-opl3 -c -o $@ $<
 
 $(B)/%.o: %.c uavm.h $(B)/m68kops.h
 	$(CC) $(CFLAGS) $(SDL_CFLAGS) -c -o $@ $<

@@ -157,6 +157,8 @@ OSErr SndDriverWrite(const void *ff_buffer, long byte_count);
  * keeps nothing of the buffer; noErr means the port has the song.
  */
 int   SndMidiEnabled(void);
+/* 1 when the songs are the AdLib arrangement (sound.cfg music=adlib) */
+int   SndMidiAdlib(void);
 OSErr SndMidiSong(const void *xmi, long len);
 void  SndMidiStop(void);
 void  SndMidiMute(int muted);

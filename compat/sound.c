@@ -59,6 +59,7 @@ extern void plat_sound_tone(int count, int amp, int duration_ticks);
 extern void plat_sound_set_vbl_hook(void (*fn)(void));
 /* MIDI music (platform/midi_seq.c; no-ops where there is no port) */
 extern int  plat_midi_enabled(void);
+extern int  plat_midi_adlib(void);
 extern int  plat_midi_song(const unsigned char *xmi, long len);
 extern void plat_midi_stop(void);
 extern void plat_midi_mute(int muted);
@@ -365,6 +366,11 @@ void SndDriverStop(void)
 int SndMidiEnabled(void)
 {
 	return plat_midi_enabled();
+}
+
+int SndMidiAdlib(void)
+{
+	return plat_midi_adlib();
 }
 
 OSErr SndMidiSong(const void *xmi, long len)

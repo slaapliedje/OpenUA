@@ -344,6 +344,7 @@ static void vm_stats(void)
 	audio_stats(f);
 #endif
 	midi_stats(f);
+	opl_stats(f);
 	fprintf(f, "uavm: %lu million 68k cycles in %u ms, %u ms of it idle\n",
 	        (unsigned long)(s_cycles / 1000000u), (unsigned)host_ms(), (unsigned)s_idle_ms);
 	if (s_busy_ms > 0)
@@ -463,6 +464,16 @@ static int32_t vm_call(void)
 		return midi_write(a, b);
 	case VM_MIDI_DISCARD:
 		midi_discard();
+		return 0;
+	case VM_OPL_OPEN:
+		return opl_open(a, b);
+	case VM_OPL_SONG:
+		return opl_song(a, b);
+	case VM_OPL_STOP:
+		opl_stop();
+		return 0;
+	case VM_OPL_MUTE:
+		opl_mute((int)a);
 		return 0;
 	default:
 		fprintf(stderr, "uavm: unknown VM call %u\n", fn);
@@ -782,6 +793,7 @@ int main(int argc, char **argv)
 		input_pump();
 	}
 	midi_close();
+	opl_close();
 	video_flush(1);
 	if (s_log != NULL)
 		fclose(s_log);

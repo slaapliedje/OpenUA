@@ -39,7 +39,11 @@ enum {
 	VM_AUDIO_QUEUED,	/* () -> bytes queued and not yet played            */
 	VM_MIDI_OPEN,		/* () -> 1 a MIDI port is there (a timed stream)    */
 	VM_MIDI_WRITE,		/* (bytes, n) -> bytes taken; 0xF9 n = wait n ms    */
-	VM_MIDI_DISCARD		/* ()  drop what is not yet sent                    */
+	VM_MIDI_DISCARD,	/* ()  drop what is not yet sent                    */
+	VM_OPL_OPEN,		/* (bank, n) -> 1 a chip, 2 emulated in the sound  */
+	VM_OPL_SONG,		/* (xmi, n) -> 0 the host plays the song, looping   */
+	VM_OPL_STOP,		/* ()                                               */
+	VM_OPL_MUTE		/* (muted)                                          */
 };
 
 static inline long vmcall(long fn, long a, long b, long c, long d)

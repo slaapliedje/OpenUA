@@ -56,6 +56,7 @@ static unsigned long g_end_tick;     /* the score restarts here */
 static unsigned long g_tempo_us;     /* at the start of the score */
 
 static int          g_enabled, g_gm = 1;
+static int          g_adlib;         /* music=adlib: the host's FM chip plays the score */
 static long         g_lead_us;       /* timed port: how far ahead the score runs */
 static int          g_timed;
 static unsigned long g_wait_us;      /* timed: score time since the last emitted wait */
@@ -469,10 +470,12 @@ void plat_midi_configure(int enabled, int gm)
  *   music=midi      the music goes to the MIDI port (default: synth)
  *   midi=gm         MT-32 patches mapped to General MIDI (the default)
  *   midi=mt32       patch numbers sent as they are, for a real MT-32
+ *   music=adlib     the AdLib arrangement (ADDQ1-3.XMI, INSTR.AD) on the
+ *                   host's FM chip: only the modern hosts and DOS (FRUA_VM)
  * Configures the player and logs the result; 0 when MIDI music is on. */
 int midi_cfg_apply(char *buf, long n)
 {
-	int i, enabled = 0, gm = 1;
+	int i, enabled = 0, gm = 1, adlib = 0;
 
 	if (n < 0)
 		n = 0;
@@ -489,9 +492,11 @@ int midi_cfg_apply(char *buf, long n)
 			char save = buf[j];
 			buf[j] = '\0';
 			if (strcmp(buf + i, "music=midi") == 0)
-				enabled = 1;
+				enabled = 1, adlib = 0;
+			else if (strcmp(buf + i, "music=adlib") == 0)
+				enabled = 1, adlib = 1;
 			else if (strcmp(buf + i, "music=synth") == 0)
-				enabled = 0;
+				enabled = 0, adlib = 0;
 			else if (strcmp(buf + i, "midi=gm") == 0)
 				gm = 1;
 			else if (strcmp(buf + i, "midi=mt32") == 0)
@@ -502,9 +507,16 @@ int midi_cfg_apply(char *buf, long n)
 		while (buf[i] == ' ' || buf[i] == '\t' || buf[i] == '\r' || buf[i] == '\n')
 			i++;
 	}
+#ifndef FRUA_VM
+	if (adlib) {
+		dbg_file_str("midi: sound.cfg music=adlib: ", "no FM chip on this machine");
+		enabled = adlib = 0;
+	}
+#endif
 	plat_midi_configure(enabled, gm);
-	dbg_file_str("midi: sound.cfg music=", enabled ? "midi" : "synth");
-	if (enabled)
+	g_adlib = adlib;
+	dbg_file_str("midi: sound.cfg music=", adlib ? "adlib" : enabled ? "midi" : "synth");
+	if (enabled && !adlib)
 		dbg_file_str("midi: patches=", gm ? "gm" : "mt32");
 	return enabled ? 0 : -1;
 }
@@ -512,6 +524,11 @@ int midi_cfg_apply(char *buf, long n)
 int plat_midi_enabled(void)
 {
 	return g_enabled;
+}
+
+int plat_midi_adlib(void)
+{
+	return g_enabled && g_adlib;
 }
 
 int plat_midi_playing(void)
@@ -523,6 +540,20 @@ int plat_midi_song(const unsigned char *xmi, long len)
 {
 	if (!g_enabled || xmi == NULL || len <= 0)
 		return -1;
+#ifdef FRUA_VM
+	if (g_adlib) {                      /* the host plays it whole */
+		if (midi_hw_opl_song(xmi, len) != 0) {
+			g_playing = 0;
+			mix_music_mute(0);
+			return -1;
+		}
+		if (g_muted)
+			midi_hw_opl_mute(1);
+		mix_music_mute(1);
+		g_playing = 1;
+		return 0;
+	}
+#endif
 	g_busy = 1;
 	g_lead_us = midi_hw_lead_us();
 	g_timed   = g_lead_us > 0;
@@ -566,6 +597,14 @@ void plat_midi_stop(void)
 {
 	if (!g_enabled)
 		return;
+#ifdef FRUA_VM
+	if (g_adlib) {
+		midi_hw_opl_stop();
+		g_playing = 0;
+		mix_music_mute(0);
+		return;
+	}
+#endif
 	g_busy = 1;
 	if (g_playing) {
 		discard_or_flush();
@@ -581,6 +620,13 @@ void plat_midi_mute(int muted)
 {
 	if (!g_enabled)
 		return;
+#ifdef FRUA_VM
+	if (g_adlib) {
+		g_muted = muted;
+		midi_hw_opl_mute(muted);
+		return;
+	}
+#endif
 	g_busy = 1;
 	g_muted = muted;
 	if (muted) {
@@ -595,7 +641,7 @@ void plat_midi_vbl(unsigned long hz200)
 {
 	unsigned long dt;
 
-	if (!g_enabled || g_busy)
+	if (!g_enabled || g_busy || g_adlib)
 		return;
 	if (g_playing) {
 		if (!g_have_last) {
@@ -633,7 +679,7 @@ void plat_midi_vbl(unsigned long hz200)
 
 void plat_midi_poll(void)
 {
-	if (!g_enabled || g_busy)
+	if (!g_enabled || g_busy || g_adlib)
 		return;
 	/* the vblank cannot write a log (interrupt context on the Atari):
 	 * its counters are reported from here, the first few times */

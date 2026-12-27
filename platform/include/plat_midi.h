@@ -15,6 +15,9 @@
  * that drives plat_midi_vbl() exists. */
 int  plat_midi_init(void);
 int  plat_midi_enabled(void);
+/* music=adlib: the songs are the AdLib arrangement (ADDQ1-3.XMI), played
+ * by the host's FM chip (FRUA_VM only; elsewhere the setting is refused) */
+int  plat_midi_adlib(void);
 
 /* Parse one XMIDI file out of the caller's buffer (nothing is kept of it)
  * and start playing it, looping. 0 when the port took the song, -1 when it
@@ -46,6 +49,12 @@ long midi_hw_lead_us(void);
 void midi_hw_commit(void);
 /* Drop what the port holds unplayed (a timed port, on stop or a change). */
 void midi_hw_discard(void);
+
+/* FRUA_VM: the host plays an AdLib score whole (platform/vm/midi_out_vm.c) */
+int  midi_hw_opl_song(const unsigned char *xmi, long len);
+void midi_hw_opl_stop(void);
+void midi_hw_opl_mute(int muted);
+int  vm_opl_feed(void);                 /* sound_vm.c: render silence for it */
 
 /* --- what midi_seq.c offers the platform half ---------------------------- */
 void plat_midi_configure(int enabled, int gm);

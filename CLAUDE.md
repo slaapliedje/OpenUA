@@ -363,6 +363,19 @@ when due: an MPU-401 in UART mode on DOS (BLASTER's P, or UAVM_MPU),
 winmm on Windows, UAVM_MIDI=path elsewhere; UAVM_MIDILOG=file logs
 "ms byte" to check the timing against the score. DOSBox-X's MPU-401
 (mpu401=uart or intelligent, mididevice=none) is enough for that.
+AdLib music (sound.cfg `music=adlib`; ADDQ1-3.XMI and INSTR.AD in the
+game folder, DOS and the modern hosts only): the guest hands the host the
+bank once (VM_OPL_OPEN) and each song's XMIDI whole (VM_OPL_SONG); host/
+opl.c plays it ahead of time through adlconvert's model of the AIL 2.x
+Ad Lib driver (`third_party/adlconvert`, a subtree of the user's MIT
+project: remote `adlconvert`, push edits back as with c2p-68k) into timed
+OPL2 writes, sent to the FM chip at 388h on DOS (UAVM_OPL=hex; detected
+by AdLib's timer test, counted in port reads because host_ms is cached)
+and elsewhere into Nuked OPL3 mixed into the guest's sound as it is
+queued (VM_OPL_OPEN answers 2; the guest then keeps its sound flowing,
+vm_opl_feed). UAVM_OPLLOG=file logs "ms reg value": on ADDQ1 both the
+Linux and the DOSBox-X run match `adlconvert dump` write for write (DOS
+within 1 ms, 14 at worst, at 300,000 cycles).
 
 ## The Mac 68k (ADR-0028)
 

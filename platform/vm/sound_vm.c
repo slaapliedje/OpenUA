@@ -62,11 +62,11 @@ static int refill(void)
 	long want, q, got = 0;
 	int ticks = 0;
 
-	if (!s_open || !mix_audible())
+	if (!s_open || !(mix_audible() || vm_opl_feed()))
 		return 0;
 	want = (long)mix_hz * 2 * LEAD_MS / 1000;
 	q = vmcall0(VM_AUDIO_QUEUED);
-	while (q + got < want && mix_audible()) {
+	while (q + got < want && (mix_audible() || vm_opl_feed())) {
 		long n = mix_hz / 60;
 
 		s_tick_frac += mix_hz % 60;
@@ -109,7 +109,7 @@ void vm_vbl_poll(void)
 		s_seq_tick = now - 4;
 	while (s_vbl_tick < now && n++ < 4) {
 		s_vbl_tick++;
-		if (s_seq_tick < s_vbl_tick && !(s_open && mix_audible()))
+		if (s_seq_tick < s_vbl_tick && !(s_open && (mix_audible() || vm_opl_feed())))
 			run_seq();
 	}
 	(void)refill();			/* a voice the task just started */
