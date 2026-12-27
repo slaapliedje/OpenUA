@@ -28,7 +28,11 @@ int adl_stream_add(struct adl_stream *s, uint64_t time, uint16_t reg, uint8_t va
 		s->writes = grown;
 		s->capacity = capacity;
 	}
-	s->writes[s->count++] = (struct adl_write) { time, reg, value };
+	/* member by member: Open Watcom has no compound literals */
+	s->writes[s->count].time = time;
+	s->writes[s->count].reg = reg;
+	s->writes[s->count].value = value;
+	s->count++;
 	if (time > s->length)
 		s->length = time;
 	return 1;
