@@ -15,7 +15,8 @@
  *   others   Nuked OPL3 (adlconvert's copy), mixed into the guest's sound
  *            as it is queued (opl_mix), on the sound's own clock.
  *
- * UAVM_OPLLOG=file writes "ms reg value" per write sent, to check the
+ * UAVM_OPLLOG=file writes "ms reg value" per write sent (kept in memory,
+ * written at the end), to check the
  * writes against `adlconvert` on the same song.
  */
 #include <stdio.h>
@@ -101,6 +102,36 @@ static uint64_t now_us(void)
 }
 #endif
 
+/* The log is kept in memory and written when it fills or at the end: a
+ * write per line to a CF card made the card's own pauses into late notes. */
+#define LOG_MAX 131072
+struct log_ent { uint32_t ms; uint8_t reg, val; };
+static struct log_ent *s_logbuf;
+static unsigned        s_logn;
+
+static void log_flush(void)
+{
+	unsigned i;
+	for (i = 0; i < s_logn; i++)
+		fprintf(s_log, "%lu %02x %02x\n", (unsigned long)s_logbuf[i].ms,
+			s_logbuf[i].reg, s_logbuf[i].val);
+	s_logn = 0;
+}
+
+static void log_add(uint8_t reg, uint8_t val)
+{
+	if (s_logbuf == NULL) {
+		fprintf(s_log, "%lu %02x %02x\n", (unsigned long)(now_us() / 1000), reg, val);
+		return;
+	}
+	if (s_logn == LOG_MAX)
+		log_flush();
+	s_logbuf[s_logn].ms = (uint32_t)(now_us() / 1000);
+	s_logbuf[s_logn].reg = reg;
+	s_logbuf[s_logn].val = val;
+	s_logn++;
+}
+
 static void out(uint8_t reg, uint8_t val)
 {
 	s_shadow[reg] = val;
@@ -109,7 +140,7 @@ static void out(uint8_t reg, uint8_t val)
 	chip_write(reg, val);
 	s_writes++;
 	if (s_log != NULL)
-		fprintf(s_log, "%lu %02x %02x\n", (unsigned long)(now_us() / 1000), reg, val);
+		log_add(reg, val);
 }
 
 /* every voice's key off; what is releasing dies away */
@@ -149,7 +180,7 @@ long opl_open(uint32_t bank, uint32_t len)
 #endif
 	if (getenv("UAVM_OPLLOG") != NULL)
 		if ((s_log = fopen(getenv("UAVM_OPLLOG"), "w")) != NULL)
-			setvbuf(s_log, NULL, _IOLBF, 0);
+			s_logbuf = malloc(LOG_MAX * sizeof *s_logbuf);
 #ifdef __DOS__
 	return 1;
 #else
@@ -310,9 +341,14 @@ void opl_close(void)
 		adl_gtl_free(&s_bank);
 		s_have_bank = 0;
 	}
-	if (s_log != NULL)
+	if (s_log != NULL) {
+		if (s_logbuf != NULL)
+			log_flush();
 		fclose(s_log);
+	}
 	s_log = NULL;
+	free(s_logbuf);
+	s_logbuf = NULL;
 }
 
 void opl_stats(FILE *f)
