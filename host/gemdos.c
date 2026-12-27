@@ -113,6 +113,11 @@ static int host_path(const char *gp, char *out, size_t n)
 {
 	int r = host_path_(gp, out, n);
 
+#ifdef __DOS__
+	audio_poll();		/* each look-up is a stat, slow on some disks */
+	midi_pump();
+#endif
+
 	if (getenv("UAVM_FTRACE") != NULL)
 		fprintf(stderr, "uavm: %u ms path \"%s\" -> %s\n", (unsigned)host_ms(), gp,
 		        r ? "(no folder)" : out);

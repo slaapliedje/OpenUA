@@ -263,6 +263,11 @@ void midi_pump(void)
 	uint32_t now;
 	int n = 0;
 
+#ifdef __DOS__
+	/* host_ms is renewed by 68k cycles run; a pump between the pieces of
+	 * a file read runs none, and would see the time the read began */
+	(void)host_ms_fresh();
+#endif
 	opl_pump();
 	if (empty())
 		return;

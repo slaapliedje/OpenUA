@@ -96,6 +96,9 @@ void guest_str(uint32_t a, char *out, size_t n);
 
 /* the clock */
 uint32_t host_ms(void);
+#ifdef __DOS__
+uint32_t host_ms_fresh(void);	/* the chip read again, not the cached time */
+#endif
 uint64_t vm_cycle_count(void);	/* 68k cycles so far (uavm.c) */
 
 /* gemdos.c */

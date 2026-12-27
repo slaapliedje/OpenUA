@@ -118,6 +118,13 @@ uint32_t host_ms(void)
 	return host_ms_exact();
 }
 
+/* Read the chip again now: for a wait with no 68k cycles run, such as a
+ * file read, where host_ms would hold the time it was asked last. */
+uint32_t host_ms_fresh(void)
+{
+	return host_ms_exact();
+}
+
 /* --- the screen ------------------------------------------------------------ */
 
 static void set_mode(int m)

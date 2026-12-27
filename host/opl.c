@@ -72,9 +72,12 @@ static int chip_detect(void)
 	s1 = inp(s_port);
 	chip_write(2, 0xff);
 	chip_write(4, 0x21);
-	for (i = 0; i < 400; i++)		/* 80 us and more (host_ms is cached) */
-		(void)inp(s_port);
-	s2 = inp(s_port);
+	/* 80 us: wait for the flags, in port reads (host_ms is cached). A
+	 * read is about a microsecond on an ISA bus but far less under an
+	 * emulator, so poll, with a bound for a port with no chip behind it. */
+	for (i = 0; i < 100000; i++)
+		if (((s2 = inp(s_port)) & 0xe0) == 0xc0)
+			break;
 	chip_write(4, 0x60);
 	chip_write(4, 0x80);
 	return (s1 & 0xe0) == 0 && (s2 & 0xe0) == 0xc0;
