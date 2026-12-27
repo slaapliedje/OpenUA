@@ -341,6 +341,10 @@ static int32_t f_sfirst(uint32_t spec, int attr)
 		if (e->d_name[0] == '.' || !valid_83(e->d_name) || !tos_match(pat, e->d_name))
 			continue;
 		path_join(hp, sizeof hp, dir, e->d_name);
+#ifdef __DOS__
+		audio_poll();		/* a stat a name: a big folder is slow */
+		midi_pump();
+#endif
 		if (stat(hp, &st) != 0)
 			continue;
 		if (S_ISDIR(st.st_mode) && !(attr & 0x10))
@@ -578,7 +582,7 @@ int32_t gemdos_call(uint32_t sp)
 			uint32_t done = 0, k, got;
 
 			while (done < n) {
-				k = n - done > 16384u ? 16384u : n - done;
+				k = n - done > 4096u ? 4096u : n - done;
 				got = (uint32_t)fread(g_ram + b + done, 1, k, f);
 				done += got;
 				audio_poll();
